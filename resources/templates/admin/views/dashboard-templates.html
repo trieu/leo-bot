@@ -1144,6 +1144,20 @@
   </div>
 </template>
 
+<template id="dashboard-template-knowledge-content-summary">
+  <section class="knowledge-content-summary {{emptyClass}}">
+    <div class="knowledge-content-summary-heading">
+      <span class="knowledge-content-summary-icon"><i class="bi bi-card-text" aria-hidden="true"></i></span>
+      <div>
+        <h3>{{heading}}</h3>
+        <span>{{updatedLabel}}: {{updated}}</span>
+      </div>
+      {{#if characterCount}}<span class="knowledge-content-summary-count">{{characterCount}}</span>{{/if}}
+    </div>
+    <p>{{summary}}</p>
+  </section>
+</template>
+
 <template id="dashboard-template-opportunity-map">
   <section class="opportunity-map-panel">
     <div class="opportunity-map-heading">

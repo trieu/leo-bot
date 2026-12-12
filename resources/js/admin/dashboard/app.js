@@ -4890,6 +4890,20 @@
           ].map(([icon,label,value]) => ({icon,label,value})),
         }) + detailTabs([
           {
+            label: t("summary"),
+            icon: "bi-card-text",
+            content: render("knowledge-content-summary", {
+              heading: t("knowledgeSummary"),
+              summary: record.summary || t("knowledgeSummaryUnavailable"),
+              emptyClass: record.summary ? "" : "is-empty",
+              characterCount: record.summary
+                ? t("summaryCharacterCount", {count: record.summary.length})
+                : "",
+              updated: formatDate(record.updated_at),
+              updatedLabel: t("updated"),
+            })
+          },
+          {
             label: t("governance"),
             icon: "bi-shield-check",
             content: render("detail-grid", {items: [

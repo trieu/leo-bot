@@ -432,6 +432,7 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.user_id,
             knowledge_sources.c.source_type,
             knowledge_sources.c.name,
+            knowledge_sources.c.summary,
             knowledge_sources.c.code_name,
             knowledge_sources.c.uri,
             knowledge_sources.c.status,
@@ -458,6 +459,7 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.uri,
             knowledge_sources.c.source_record_id,
             knowledge_sources.c.owner_unit,
+            knowledge_sources.c.summary,
         ),
         filters={
             "status": FilterDefinition(

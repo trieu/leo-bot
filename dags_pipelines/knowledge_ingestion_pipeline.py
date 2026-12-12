@@ -38,7 +38,7 @@ CHUNK_INSERT_BATCH_SIZE = 256
 SET_TRANSACTION_TENANT_SQL = "SELECT set_config('app.tenant_id', %s, true)"
 
 SELECT_PENDING_KNOWLEDGE_SOURCE_SQL = """
-    SELECT name, status, source_type, checksum_sha256, metadata
+    SELECT name, summary, status, source_type, checksum_sha256, metadata
     FROM knowledge_sources
     WHERE tenant_id = %s AND id = %s
     FOR UPDATE
@@ -106,7 +106,7 @@ KNOWLEDGE_CHUNK_VALUES_TEMPLATE = (
 
 ACTIVATE_KNOWLEDGE_SOURCE_SQL = """
     UPDATE knowledge_sources
-    SET status = 'active', metadata = %s, updated_at = now()
+    SET status = 'active', summary = %s, metadata = %s, updated_at = now()
     WHERE tenant_id = %s AND id = %s
 """
 
@@ -146,6 +146,7 @@ class KnowledgePostgresResource(ConfigurableResource):
 @dataclass
 class PreparedKnowledgeDocument:
     chunks: list[str]
+    summary: str
     metadata: dict[str, Any]
     model: Any
     model_metadata: dict[str, Any]
@@ -277,13 +278,40 @@ def _prepare_ingestion(
         "provider": getattr(model, "provider", None),
         "model": getattr(model, "model_name", None),
     }
+    source_name = str(source.get("name") or file_name)
+    source_summary = str(source.get("summary") or "").strip()
+    extracted_summary = extract_content_summary(text, limit=500)
+    if (
+        document.get("summary_source") == "user"
+        and source_summary
+        and len(source_summary) <= 500
+    ):
+        summary = source_summary
+    else:
+        summary = extracted_summary or source_name[:500]
     return PreparedKnowledgeDocument(
         chunks=chunks,
+        summary=summary,
         metadata=metadata,
         model=model,
         model_metadata=model_metadata,
-        source_name=str(source.get("name") or file_name),
+        source_name=source_name,
     )
+
+
+def extract_content_summary(text: str, limit: int = 500) -> str:
+    normalized = " ".join(text.split())
+    if len(normalized) <= limit:
+        return normalized
+    truncated = normalized[:limit].rstrip()
+    sentence_end = max(
+        truncated.rfind("."),
+        truncated.rfind("!"),
+        truncated.rfind("?"),
+    )
+    if sentence_end >= limit // 2:
+        return truncated[: sentence_end + 1]
+    return truncated[: max(0, limit - 1)].rstrip() + "…"
 
 
 def _iter_batches(items: Sequence[str], size: int) -> Iterator[list[str]]:
@@ -430,7 +458,12 @@ def _complete_ingestion(
                 )
         cursor.execute(
             ACTIVATE_KNOWLEDGE_SOURCE_SQL,
-            (Json(prepared.metadata), config.tenant_id, source_id),
+            (
+                prepared.summary,
+                Json(prepared.metadata),
+                config.tenant_id,
+                source_id,
+            ),
         )
         cursor.execute(
             COMPLETE_INGESTION_RUN_SQL,

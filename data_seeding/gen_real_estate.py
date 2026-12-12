@@ -243,6 +243,21 @@ def jsonb(value: Any) -> str:
     return quote(json.dumps(value, ensure_ascii=False, sort_keys=True)) + "::jsonb"
 
 
+def content_summary(value: str, limit: int = 500) -> str:
+    normalized = " ".join(value.split())
+    if len(normalized) <= limit:
+        return normalized
+    truncated = normalized[:limit].rstrip()
+    sentence_end = max(
+        truncated.rfind("."),
+        truncated.rfind("!"),
+        truncated.rfind("?"),
+    )
+    if sentence_end >= limit // 2:
+        return truncated[: sentence_end + 1]
+    return truncated[: limit - 1].rstrip() + "…"
+
+
 def text_array(values: Iterable[str]) -> str:
     items = list(values)
     if not items:
@@ -975,6 +990,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             quote("demo-knowledge-admin"),
             quote(str(doc["type"])),
             quote(str(doc["name"])),
+            quote(content_summary(str(doc["content"]))),
             quote(str(doc["record"])),
             quote(f"demo://real-estate/{doc['record']}"),
             quote("active"),
@@ -1034,6 +1050,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "user_id",
             "source_type",
             "name",
+            "summary",
             "code_name",
             "uri",
             "status",
@@ -2370,6 +2387,7 @@ def portfolio_sql() -> str:
             request_id=f"portfolio-investment-request-{key}", detail={"synthetic": True})
         add("knowledge_sources", id=source, user_id="demo-knowledge-admin",
             source_type="knowledge_base_article", name=f"Hồ sơ giới thiệu {project_name}",
+            summary=content_summary(content),
             code_name=doc_code, uri=f"demo://real-estate/{doc_code}", status="active",
             visibility_scope="public", approval_status="approved", owner_unit="Business Director",
             content_version=1, effective_from="2026-01-01T00:00:00+07:00",

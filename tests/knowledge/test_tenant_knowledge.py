@@ -1914,6 +1914,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "{% raw %}" in dashboard_templates
     assert 'id="dashboard-template-overview-stats"' in dashboard_templates
     assert 'id="dashboard-template-project-performance"' in dashboard_templates
+    assert 'id="dashboard-template-knowledge-content-summary"' in dashboard_templates
     assert response.text.index("handlebars@latest/dist/handlebars.runtime.min.js") < response.text.index(
         "/resources/js/admin/dashboard/app.js"
     )
@@ -1940,6 +1941,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         / "resources/js/admin/dashboard/config.js"
     ).read_text()
     assert '"knowledge-sources": {' in dashboard_config_js
+    assert 'label: t("summary")' in dashboard_js
+    assert "record.summary" in dashboard_js
 
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js
@@ -2157,7 +2160,11 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     async def fake_list(identity, resource, **_kwargs):
         assert identity.tenant_id == "enterprise"
         return {
-            "items": [{"id": uuid4(), "name": malicious}],
+            "items": [{
+                "id": uuid4(),
+                "name": malicious,
+                "summary": "A concise source summary.",
+            }],
             "total": 1,
             "page": 1,
             "page_size": 25,
@@ -2176,6 +2183,7 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["items"][0]["name"] == malicious
+    assert response.json()["items"][0]["summary"] == "A concise source summary."
     assert "onerror=" in response.text
     assert "text/html" not in response.headers["content-type"]
 

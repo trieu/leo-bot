@@ -309,6 +309,7 @@ knowledge_sources = Table(
         ),
     ),
     Column("name", Text, nullable=False),
+    Column("summary", String(500)),
     Column("code_name", String(50)),
     Column("uri", Text),
     Column(
@@ -715,6 +716,7 @@ KnowledgeSourceTypeValue = Literal[
 
 class KnowledgeSourceCreateRequest(DataManagementModel):
     name: str = Field(min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=500)
     source_type: KnowledgeSourceTypeValue = "other"
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
@@ -736,11 +738,18 @@ class KnowledgeSourceCreateRequest(DataManagementModel):
             and self.effective_until <= self.effective_from
         ):
             raise ValueError("effective_until must be later than effective_from.")
+        if self.summary is not None:
+            self.summary = self.summary.strip()
+            if not self.summary:
+                raise ValueError("summary cannot be blank.")
+        else:
+            self.summary = self.name.strip()
         return self
 
 
 class KnowledgeSourceUpdateRequest(DataManagementModel):
     name: str | None = Field(default=None, min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=500)
     source_type: KnowledgeSourceTypeValue | None = None
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
@@ -758,6 +767,12 @@ class KnowledgeSourceUpdateRequest(DataManagementModel):
     def validate_update(self):
         if not self.model_fields_set:
             raise ValueError("At least one knowledge source field is required.")
+        if "summary" in self.model_fields_set and (
+            self.summary is None or not self.summary.strip()
+        ):
+            raise ValueError("summary cannot be blank.")
+        if self.summary is not None:
+            self.summary = self.summary.strip()
         required = {"name", "source_type", "visibility_scope"} & self.model_fields_set
         if any(getattr(self, field) is None for field in required):
             raise ValueError("Required knowledge source fields cannot be null.")

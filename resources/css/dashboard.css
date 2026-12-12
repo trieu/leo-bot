@@ -6148,6 +6148,68 @@ button.lineage-node:hover,
   padding: 0.85rem;
 }
 
+.knowledge-content-summary {
+  padding: 1rem;
+  border: 1px solid #dfe6ef;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.knowledge-content-summary-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.knowledge-content-summary-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 0.65rem;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.knowledge-content-summary-heading h3 {
+  margin: 0 0 0.15rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.knowledge-content-summary-heading div > span {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+.knowledge-content-summary-count {
+  margin-left: auto;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  color: #475569;
+  background: #f1f5f9;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.knowledge-content-summary p {
+  margin: 0;
+  color: #334155;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.knowledge-content-summary.is-empty {
+  border-style: dashed;
+  background: #f8fafc;
+}
+
+.knowledge-content-summary.is-empty p {
+  color: #64748b;
+}
+
 .identity-modal-content {
   border-radius: 1rem;
 }

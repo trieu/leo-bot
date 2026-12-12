@@ -685,6 +685,7 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     user_id     VARCHAR(255) NOT NULL,
     source_type knowledge_source_type DEFAULT 'other',
     name        TEXT NOT NULL,            -- e.g. 'Q3 Financial Report.pdf'
+    summary     VARCHAR(500),
     code_name   VARCHAR(50) DEFAULT '',
     uri         TEXT,                     -- original file location (e.g. s3://bucket/file.md)
     status      processing_status NOT NULL DEFAULT 'pending',
@@ -714,6 +715,9 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     CONSTRAINT knowledge_sources_checksum_sha256_chk CHECK (
         checksum_sha256 IS NULL
         OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
+    ),
+    CONSTRAINT knowledge_sources_summary_length_chk CHECK (
+        summary IS NULL OR length(summary) <= 500
     ),
     CHECK (effective_until IS NULL OR effective_from IS NULL OR effective_until > effective_from),
     CHECK (
@@ -746,8 +750,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_version
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
     ON knowledge_sources USING GIN (
         to_tsvector('simple'::regconfig,
-            coalesce(name, '') || ' ' || coalesce(code_name, '') || ' ' || coalesce(metadata::text, ''))
+            coalesce(name, '') || ' ' || coalesce(summary, '') || ' ' ||
+            coalesce(code_name, '') || ' ' || coalesce(metadata::text, ''))
     );
+
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS summary VARCHAR(500);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_summary_length_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_summary_length_chk
+            CHECK (summary IS NULL OR length(summary) <= 500);
+    END IF;
+END
+$$;
 
 -- ---------------------------------------------------------------------------
 -- knowledge_chunks: text chunks + embeddings
@@ -786,6 +809,34 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_metadata
     ON knowledge_chunks USING GIN (metadata jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_fts
     ON knowledge_chunks USING GIN (to_tsvector('simple', content));
+
+DO $$
+BEGIN
+    IF to_regclass('knowledge_chunks') IS NOT NULL THEN
+        UPDATE knowledge_sources AS source
+        SET summary = left(
+            regexp_replace(
+                coalesce(
+                    (
+                        SELECT chunk.content
+                        FROM knowledge_chunks AS chunk
+                        WHERE chunk.tenant_id = source.tenant_id
+                          AND chunk.source_id = source.id
+                        ORDER BY chunk.chunk_sequence, chunk.created_at
+                        LIMIT 1
+                    ),
+                    source.name
+                ),
+                '[\s\n\r]+',
+                ' ',
+                'g'
+            ),
+            500
+        )
+        WHERE source.summary IS NULL;
+    END IF;
+END
+$$;
 
 
 -- ============================================================================

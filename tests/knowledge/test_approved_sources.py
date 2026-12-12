@@ -41,6 +41,9 @@ def test_knowledge_source_request_models_use_conservative_defaults():
 
     assert created.source_type == "other"
     assert created.visibility_scope == "internal"
+    assert created.summary == "Board policy"
+    with pytest.raises(ValueError, match="summary cannot be blank"):
+        KnowledgeSourceCreateRequest(name="Board policy", summary="   ")
 
     with pytest.raises(ValueError, match="At least one"):
         KnowledgeSourceUpdateRequest()

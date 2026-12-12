@@ -661,9 +661,21 @@ class TenantKnowledgeService:
         request_values.setdefault("name", clean_filename)
         request_values.setdefault("source_type", "uploaded_document")
         request_values["code_name"] = "DOCUMENT"
+        requested_summary = request_values.get("summary")
+        summary_source = (
+            "user"
+            if isinstance(requested_summary, str) and requested_summary.strip()
+            else "ingestion"
+        )
         payload = _validate_model(
             KnowledgeSourceCreateRequest, request_values
         ).model_dump(mode="python")
+        if summary_source == "ingestion":
+            payload["summary"] = (
+                f"Uploaded document {clean_filename}; summary pending ingestion."
+            )[:500]
+        else:
+            payload["summary"] = payload["summary"].strip()[:500]
         await self._require_scoped_access(
             identity, "knowledge-sources", "manage", payload
         )
@@ -683,6 +695,7 @@ class TenantKnowledgeService:
                 "checksum_sha256": checksum,
                 "staged_path": str(staged_path),
                 "chunk_count": 0,
+                "summary_source": summary_source,
             },
         }
         payload.update({

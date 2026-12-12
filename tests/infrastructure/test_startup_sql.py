@@ -164,6 +164,17 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
 
 
+def test_schema_backfills_knowledge_summaries_after_chunks_table():
+    schema = (ROOT / "sql_scripts" / "leo360_schema.sql").read_text()
+
+    chunks_table = schema.index("CREATE TABLE IF NOT EXISTS knowledge_chunks")
+    summary_backfill = schema.index("UPDATE knowledge_sources AS source")
+
+    assert summary_backfill > chunks_table
+    assert "FROM knowledge_chunks AS chunk" in schema[summary_backfill:]
+    assert "coalesce(summary, '')" in schema
+
+
 def test_dagster_uses_one_persistent_home_for_dev_and_cluster_modes():
     dagster = (ROOT / "start_dagster.sh").read_text()
     production = (ROOT / "start_app.sh").read_text()

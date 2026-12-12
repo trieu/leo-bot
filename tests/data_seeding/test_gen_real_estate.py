@@ -51,6 +51,7 @@ def test_knowledge_seed_uses_ai_client_only_when_requested():
         and kwargs["on_error"] == document["content"]
         for (prompt, kwargs), document in zip(client.prompts, documents)
     )
+    assert all(len(gen_real_estate.content_summary(item["content"])) <= 500 for item in enriched)
 
 
 def test_knowledge_seed_falls_back_when_ai_omits_demo_guardrail():

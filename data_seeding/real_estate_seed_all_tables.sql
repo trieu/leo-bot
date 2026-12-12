@@ -90,12 +90,9 @@ VALUES
 ON CONFLICT (tenant_id, project_id, unit_code) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
--- 3.1 Approved role-group resource scopes for the demo tenant
+-- 3.1 Approved role-group resource scopes
 -- ---------------------------------------------------------------------------
-INSERT INTO access_grants (
-  id, tenant_id, principal_type, principal_subject, resource_type, resource_id,
-  legal_entity_code, project_id, role, permissions, valid_from, granted_by
-)
+INSERT INTO access_grants (id, tenant_id, principal_type, principal_subject, resource_type, resource_id, legal_entity_code, project_id, role, permissions, valid_from, granted_by)
 VALUES
   ('551730be-e3ba-5ae6-8cdd-904834fded92', 'enterprise_demo', 'role', 'role:Sales', 'tenant', NULL, NULL, NULL, 'Sales', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
   ('449eebd3-925a-55cf-939f-730df8af8fdf', 'enterprise_demo', 'role', 'role:PR, Branding & Marketing', 'tenant', NULL, NULL, NULL, 'PR, Branding & Marketing', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
@@ -153,201 +150,205 @@ ON CONFLICT (id) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 5. Knowledge/evidence for Demo 1 and Demo 3
 -- ---------------------------------------------------------------------------
-INSERT INTO knowledge_sources (id, tenant_id, user_id, source_type, name, code_name, uri, status, visibility_scope, approval_status, owner_unit, content_version, effective_from, effective_until, approved_by, approved_at, source_record_id, legal_entity_code, project_id, opportunity_id, checksum_sha256, metadata)
+INSERT INTO knowledge_sources (id, tenant_id, user_id, source_type, name, summary, code_name, uri, status, visibility_scope, approval_status, owner_unit, content_version, effective_from, effective_until, approved_by, approved_at, source_record_id, legal_entity_code, project_id, opportunity_id, checksum_sha256, metadata)
 VALUES
-  ('a76ea549-aed8-5c07-958e-2a6d2e178540', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE River Park', 'DOC-PROJECT-OVERVIEW-2026-03', 'demo://real-estate/DOC-PROJECT-OVERVIEW-2026-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PROJECT-OVERVIEW-2026-03', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, '7638e3633a8d43c88b18db6a0245544b99e271b83b37555c9a454c8b4702bf0f', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
-  ('45e952ba-d0b6-58e4-8b70-56a4278e0d04', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Chính sách thanh toán tham khảo – phiên bản demo 3', 'DOC-PAYMENT-POLICY-2026-03', 'demo://real-estate/DOC-PAYMENT-POLICY-2026-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-PAYMENT-POLICY-2026-03', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, '3eb0dbccd9d3cbf8d03749cda8714290289cf3f1dacaf2bbab507e54f03e8e3a', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
-  ('4619bd29-dffa-561e-9dd4-e915615d1094', 'enterprise_demo', 'demo-knowledge-admin', 'report_analytics', 'Tóm tắt hồ sơ quy hoạch cơ hội Bình Chánh', 'DOC-LAND-PLANNING-2026-01', 'demo://real-estate/DOC-LAND-PLANNING-2026-01', 'active', 'internal', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-LAND-PLANNING-2026-01', 'ENT_RE_DVL', NULL, '03b8acba-268e-5051-a3f1-4395eb9f70aa', '7dd5a3e98ae099bc599c0abd90984de96862c6143b230a8b43035bec453487b0', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
-  ('bc2eddf7-ca90-5f1a-99b8-964e06fd9f14', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Quy trình chuyển nhu cầu khách hàng cho đội Sales', 'DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'demo://real-estate/DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'active', 'internal', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, 'f94cdd19e5cb8f825a61ebb09f9e1f5195da81fbf204e9e655da7bac96b1b3f2', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb)
+  ('a76ea549-aed8-5c07-958e-2a6d2e178540', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE River Park', '# TÀI LIỆU NỘI BỘ: HỒ SƠ GIỚI THIỆU DỰ ÁN ENTERPRISE RIVER PARK **Phạm vi áp dụng:** Public **Đơn vị phát triển mô phỏng:** ENTERPRISE Real Estate Demo **Ngày cập nhật dữ liệu bảng hàng:** 04/12/2026 **Tính chất tài liệu:** Dữ liệu mô phỏng/tổng hợp dùng cho mục đích demo nghiệp vụ. --- ## KHUYẾN CÁO VÀ GIỚI HẠN SỬ DỤNG (DISCLAIMER) * Toàn bộ thông tin trong tài liệu này là dữ liệu tổng hợp thuộc bộ dữ liệu trình diễn (demo).', 'DOC-PROJECT-OVERVIEW-2026-03', 'demo://real-estate/DOC-PROJECT-OVERVIEW-2026-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PROJECT-OVERVIEW-2026-03', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, '14c1ff823580b83394316d584af315eb566d19c914a8ee9a55b808723cd0a559', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
+  ('45e952ba-d0b6-58e4-8b70-56a4278e0d04', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Chính sách thanh toán tham khảo – phiên bản demo 3', '# TÀI LIỆU VẬN HÀNH NỘI BỘ: CHÍNH SÁCH THANH TOÁN THAM KHẢO * **Tên tài liệu:** Chính sách thanh toán tham khảo – phiên bản demo 3 * **Phạm vi áp dụng:** Public (Công khai) * **Đối tượng tiếp cận:** Nhân viên dự án, Chuyên viên tư vấn (Sales), Nhà đầu tư * **Trạng thái tài liệu:** Dữ liệu mô phỏng demo --- ### THÔNG BÁO VỀ GIỚI HẠN SỬ DỤNG VÀ NGUỒN DỮ LIỆU > **LƯU Ý QUAN TRỌNG:** Toàn bộ nội dung trong tài liệu này là dữ liệu tổng hợp/mô phỏng demo, không phải là thẩm định tín dụng, cam kết cho…', 'DOC-PAYMENT-POLICY-2026-03', 'demo://real-estate/DOC-PAYMENT-POLICY-2026-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-PAYMENT-POLICY-2026-03', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, '2d7ec2724c2dae4a40275422cb43604de8023ec74b5344541adf15cec03c6a3d', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
+  ('4619bd29-dffa-561e-9dd4-e915615d1094', 'enterprise_demo', 'demo-knowledge-admin', 'report_analytics', 'Tóm tắt hồ sơ quy hoạch cơ hội Bình Chánh', '# TÀI LIỆU NỘI BỘ: TÓM TẮT HỒ SƠ QUY HOẠCH CƠ HỘI BÌNH CHÁNH **Phạm vi áp dụng:** Internal (Lưu hành nội bộ - Bộ phận Dự án, Sales, Đầu tư) **Tình trạng tài liệu:** Dữ liệu demo / Dữ liệu tổng hợp ban đầu --- ### CẢNH BÁO VÀ GIỚI HẠN SỬ DỤNG * **Tính chất dữ liệu:** Toàn bộ thông tin trong tài liệu này là dữ liệu demo/tổng hợp sơ bộ phục vụ mục đích thử nghiệm và rà soát nội bộ.', 'DOC-LAND-PLANNING-2026-01', 'demo://real-estate/DOC-LAND-PLANNING-2026-01', 'active', 'internal', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-LAND-PLANNING-2026-01', 'ENT_RE_DVL', NULL, '03b8acba-268e-5051-a3f1-4395eb9f70aa', 'aa83d7a55757febe9dc894171291633b6e97cb8731afa232175563604335fe6c', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb),
+  ('bc2eddf7-ca90-5f1a-99b8-964e06fd9f14', 'enterprise_demo', 'demo-knowledge-admin', 'knowledge_base_article', 'Quy trình chuyển nhu cầu khách hàng cho đội Sales', '# QUY TRÌNH CHUYỂN NHU CẦU KHÁCH HÀNG CHO ĐỘI SALES (INTERNAL LEAD HANDOFF) **Phạm vi áp dụng:** Internal (Nhân viên dự án, Đội ngũ Sales, Bộ phận Đầu tư) **Tình trạng tài liệu:** Dữ liệu demo / Tổng hợp dùng cho môi trường thử nghiệm nghiệp vụ nội bộ. --- ### THÔNG BÁO VỀ GIỚI HẠN SỬ DỤNG & MIỄN TRỪ TRÁCH NHIỆM * Đây là tài liệu quy trình mô phỏng (demo) được xây dựng từ dữ liệu tổng hợp.', 'DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'demo://real-estate/DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'active', 'internal', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-11-20T09:00:00+07:00', 'DOC-SALES-HANDOFF-PLAYBOOK-2026-01', 'ENT_RE_DVL', '0973edc2-9fed-5423-be37-51f47c37b864', NULL, 'd0c483f243c27dade97cb426b1a263b1f906070f95a680c318fc1244d1b80831', '{"content_version": 1, "embedding_status": "pending_semantic", "generation_method": "AIClient.generate_content", "language": "vi", "source": "real_estate_demo_generator", "synthetic": true}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO knowledge_chunks (id, tenant_id, source_id, content, embedding, chunk_sequence, metadata)
 VALUES
   ('9dbceccc-85ad-5784-b6cf-bd905bae7bfa', 'enterprise_demo', 'a76ea549-aed8-5c07-958e-2a6d2e178540', '# TÀI LIỆU NỘI BỘ: HỒ SƠ GIỚI THIỆU DỰ ÁN ENTERPRISE RIVER PARK
 
-**Phạm vi áp dụng:** Public (Lưu hành trong môi trường demo)
+**Phạm vi áp dụng:** Public
+**Đơn vị phát triển mô phỏng:** ENTERPRISE Real Estate Demo
 **Ngày cập nhật dữ liệu bảng hàng:** 04/12/2026
-**Đơn vị phát triển:** ENTERPRISE Real Estate Demo (Bộ dữ liệu trình diễn)
+**Tính chất tài liệu:** Dữ liệu mô phỏng/tổng hợp dùng cho mục đích demo nghiệp vụ.
 
 ---
 
-### THÔNG BÁO VỀ TÍNH CHẤT DỮ LIỆU (DISCLAIMER)
-* Toàn bộ dữ liệu trong tài liệu này là dữ liệu tổng hợp/demo kỹ thuật dùng cho mục đích trình diễn nghiệp vụ nội bộ.
-* Giá bán, tình trạng tồn kho, tiện ích và các điều kiện mua bán không có giá trị áp dụng giao dịch thực tế khi chưa đối chiếu với hồ sơ chính thức.
-* Cán bộ dự án, chuyên viên Sales và bộ phận Đầu tư bắt buộc phải kiểm tra, đối chiếu lại với các nguồn văn bản pháp lý và bảng hàng được phê duyệt trước khi tư vấn khách hàng, tính toán phương án vay hoặc phát hành tài liệu chào bán.
+## KHUYẾN CÁO VÀ GIỚI HẠN SỬ DỤNG (DISCLAIMER)
+
+* Toàn bộ thông tin trong tài liệu này là dữ liệu tổng hợp thuộc bộ dữ liệu trình diễn (demo).
+* Giá bán, trạng thái tồn kho và các điều kiện giao dịch chỉ có giá trị tham khảo trong môi trường mô phỏng.
+* Nhân viên dự án, Sales và bộ phận Đầu tư tuyệt đối không sử dụng dữ liệu này để tính toán phương án vay, phát hành báo giá chính thức hoặc cam kết giao dịch với khách hàng khi chưa đối chiếu và xác nhận với các nguồn hồ sơ đã được phê duyệt.
 
 ---
 
-### I. THÔNG TIN TỔNG QUAN DỰ ÁN
+## 1. TỔNG QUAN DỰ ÁN
 
-| Hạng mục | Thông tin chi tiết |
-| :--- | :--- |
-| **Tên dự án** | ENTERPRISE River Park |
-| **Phân loại** | Dự án tổng hợp |
-| **Vị trí** | Bình Chánh, TP. Hồ Chí Minh |
-| **Đơn vị phát triển** | ENTERPRISE Real Estate Demo (Bộ dữ liệu trình diễn) |
-| **Thành phần quy hoạch / Tiện ích** | • Căn hộ<br>• Shophouse<br>• Công viên ven sông<br>• Trường mầm non<br>• Trung tâm thương mại<br>• Bến xe buýt |
-
----
-
-### II. BẢNG HÀNG THAM KHẢO (DỮ LIỆU NGÀY 04/12/2026)
-
-*Lưu ý: Bảng hàng chỉ mang tính tham khảo trong hệ thống demo, thể hiện snapshot tại ngày 04/12/2026.*
-
-| Mã sản phẩm | Loại hình / Thiết kế | Diện tích thông thủy | Diện tích tim tường | Hướng / Tầm nhìn | Giá bán niêm yết | Trạng thái |
-| :--- | :', seed_vec768('knowledge-1'), 0, '{"approval_status": "approved", "content_hash": "7638e3633a8d43c88b18db6a0245544b99e271b83b37555c9a454c8b4702bf0f", "document_id": "a76ea549-aed8-5c07-958e-2a6d2e178540", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-PROJECT-OVERVIEW-2026-03", "synthetic": true, "visibility_scope": "public"}'::jsonb),
-  ('a810e62f-93f9-5c41-90a9-94a0e8bc9bc4', 'enterprise_demo', '45e952ba-d0b6-58e4-8b70-56a4278e0d04', '# CHÍNH SÁCH THANH TOÁN THAM KHẢO
-
-> **THÔNG BÁO VỀ TÍNH CHẤT DỮ LIỆU (DISCLAIMER):**
-> Toàn bộ nội dung trong tài liệu này là dữ liệu mô phỏng/tổng hợp phục vụ mục đích demo nội bộ, không phải là thẩm định tín dụng, cam kết cho vay hay điều khoản hợp đồng chính thức. Mọi thông tin cần được đối chiếu và xác nhận trực tiếp qua các hồ sơ, quyết định đã được phê duyệt chính thức.
+* **Tên dự án:** ENTERPRISE River Park
+* **Vị trí:** Bình Chánh, TP. Hồ Chí Minh
+* **Đơn vị phát triển:** ENTERPRISE Real Estate Demo (trong bộ dữ liệu trình diễn)
+* **Các thành phần quy hoạch trong dự án:**
+  * Căn hộ
+  * Shophouse
+  * Công viên ven sông
+  * Trường mầm non
+  * Trung tâm thương mại
+  * Bến xe buýt
 
 ---
 
-## 1. THÔNG TIN QUẢN TRỊ TÀI LIỆU
+## 2. BẢNG HÀNG THAM KHẢO (DỮ LIỆU CHỐT NGÀY 04/12/2026)
+
+| Mã sản phẩm | Loại hình | Cấu trúc | Diện tích thông thủy (m²) | Diện tích tim tường (m²) | Hướng | Tầm nhìn | Giá bán (VND) | Trạng thái |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: |
+| **A-1205** | Căn hộ | 2 PN, 2 PT | 74,5 | 82,1 | Đông Bắc | Công viên ven sông | 5,1 tỷ | `available` |
+| **A-1808** | Căn hộ | 3 PN | 91,2 | — | — | — | 6,45 tỷ | `hold` |
+| **S-003** | Shophouse | — | 118,0 | — | — | — | 12,8 tỷ | `available` |
+
+*(Ghi chú: Các trường thông tin để trống biểu thị dữ liệu chưa được công bố trong kỳ cập nhật này).*
+
+---
+
+## 3. CHECKLIST KIỂM ĐỊNH NGHIỆP VỤ BÁN HÀNG
+
+Trước khi cung cấp thông tin, tài liệu bán hàng cho khách hàng hoặc thực hiện tư vấn chuyên sâu, chuyên viên kinh doanh phải hoàn thành xác minh 4 nội dung sau từ nguồn dữ liệu chính thức được phê duyệt:
+
+- [ ] **Kiểm tra vị trí:** Rà soát tính chính xác của thông tin vị trí thực tế tại Bình Chánh, TP. Hồ Chí Minh.
+- [', seed_vec768('knowledge-1'), 0, '{"approval_status": "approved", "content_hash": "14c1ff823580b83394316d584af315eb566d19c914a8ee9a55b808723cd0a559", "document_id": "a76ea549-aed8-5c07-958e-2a6d2e178540", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-PROJECT-OVERVIEW-2026-03", "synthetic": true, "visibility_scope": "public"}'::jsonb),
+  ('a810e62f-93f9-5c41-90a9-94a0e8bc9bc4', 'enterprise_demo', '45e952ba-d0b6-58e4-8b70-56a4278e0d04', '# TÀI LIỆU VẬN HÀNH NỘI BỘ: CHÍNH SÁCH THANH TOÁN THAM KHẢO
+
 * **Tên tài liệu:** Chính sách thanh toán tham khảo – phiên bản demo 3
-* **Phạm vi áp dụng:** Public
-* **Mục đích sử dụng:** Tài liệu tra cứu, định hướng quy trình cho nhân viên dự án, bộ phận Kinh doanh (Sales) và Nhà đầu tư.
+* **Phạm vi áp dụng:** Public (Công khai)
+* **Đối tượng tiếp cận:** Nhân viên dự án, Chuyên viên tư vấn (Sales), Nhà đầu tư
+* **Trạng thái tài liệu:** Dữ liệu mô phỏng demo
 
 ---
 
-## 2. TIẾN ĐỘ THANH TOÁN THAM KHẢO
+### THÔNG BÁO VỀ GIỚI HẠN SỬ DỤNG VÀ NGUỒN DỮ LIỆU
+> **LƯU Ý QUAN TRỌNG:** Toàn bộ nội dung trong tài liệu này là dữ liệu tổng hợp/mô phỏng demo, không phải là thẩm định tín dụng, cam kết cho vay hoặc điều khoản hợp đồng chính thức. Mọi thông tin cần được kiểm tra, đối chiếu và xác nhận trực tiếp qua các hồ sơ, văn bản được phê duyệt chính thức trước khi áp dụng hoặc phát hành cho khách hàng.
 
-Dưới đây là cơ cấu tỷ lệ thanh toán theo từng mốc tiến độ dự án:
+---
 
-| Đợt | Mốc thực hiện | Tỷ lệ thanh toán | Ghi chú & Điều kiện kèm theo |
+## 1. TIẾN ĐỘ THANH TOÁN THAM KHẢO
+
+Dưới đây là khung phân bổ tỷ lệ thanh toán theo từng giai đoạn triển khai:
+
+| Đợt | Giai đoạn thực hiện | Tỷ lệ thanh toán | Điều kiện kèm theo |
 | :---: | :--- | :---: | :--- |
-| **1** | Đặt cọc | **5%** | Theo thỏa thuận đặt cọc demo. |
-| **2** | Khi ký hợp đồng | **25%** | Cộng các nghĩa vụ tài chính được xác nhận trong hồ sơ chính thức. |
-| **3** | Trong thời gian xây dựng | **20%** | Thu theo tiến độ đã được duyệt. |
-| **4** | Khi nhận nhà | **45%** | Áp dụng tại thời điểm bàn giao. |
-| **5** | Khi hoàn thiện hồ sơ sổ | **5%** | Áp dụng khi hoàn tất thủ tục hồ sơ cấp quyền sở hữu. |
+| **01** | **Đặt cọc** | **5%** | Theo thỏa thuận đặt cọc tiêu chuẩn. |
+| **02** | **Ký hợp đồng** | **25%** | Cộng nghĩa vụ tài chính được xác nhận trong hồ sơ chính thức. |
+| **03** | **Trong thời gian xây dựng** | **20%** | Thu theo tiến độ đã được duyệt. |
+| **04** | **Khi nhận nhà** | **45%** | Thực hiện khi bàn giao nhà. |
+| **05** | **Khi hoàn thiện hồ sơ sổ**| **5%** | Hoàn tất khi có thông báo hoàn thiện hồ sơ cấp giấy chứng nhận. |
 
 ---
 
-## 3. NGUYÊN TẮC KIỂM SOÁT BẮT BUỘC
+## 2. QUY ĐỊNH VÀ NGUYÊN TẮC KIỂM SOÁT BẮT BUỘC
 
-Nhân viên dự án và Sales khi làm việc với khách hàng hoặc lập phương án phải tuân thủ nghiêm ngặt các nguyên tắc sau:
+Nhân sự dự án và Sales khi lập báo giá hoặc tiếp xúc khách hàng phải tuân thủ nghiêm ngặt các nguyên tắc sau:
 
-### 3.1. Yêu cầu lập báo giá
-* Bắt buộc phải gắn kèm:
-  * **Phiên bản chính sách** áp dụng.
-  * **Ngày hiệu lực** cụ thể.
-  * **Mã căn/căn áp dụng** chi tiết.
+### 2.1. Quy chuẩn phát hành báo giá
+Mọi báo giá gửi đến khách hàng/đối tác bắt buộc phải thể hiện đầy đủ các trường thông tin nhận diện:
+* [ ] Phiên bản chính sách áp dụng (Chính sách thanh toán tham khảo – phiên bản demo 3).
+* [ ] Ngày hiệu lực của bảng tính/báo giá.
+* [ ] Mã căn áp dụng cụ thể.
 
-### 3.2. Giới hạn nghiệp vụ & Tư vấn tài chính
-* **Tuyệt đối không tự suy diễn:**
+### 2.2. Giới hạn tư vấn tài chính và giải ngân
+* **Tư vấn vay vốn:** Chỉ được tư vấn dựa trên hạn mức và văn bản xác nhận hiện hành của ngân hàng.
+* **Nghiêm cấm tự suy diễn:** Không tự ý đưa ra hoặc cam kết thông tin chưa có trong phê duyệt, bao gồm:
   * Lãi suất vay.
-  * Các loại phí vay.
-  * Chính sách ưu đãi.
+  * Phí vay phát sinh.
+  * Các chương trình ưu đãi.
   * Mức phạt chậm thanh toán.
-  * Các điều kiện giải ngân.
-* **Nguyên tắc tư vấn vay:** Chỉ được tư vấn dựa trên hạn mức và văn bản/thông tin xác nhận hiện hành của ngân hàng.
+  * Điều kiện và quy trình giải ngân.
 
 ---
 
-## 4. CHECKLIST KIỂM SOÁT TRƯỚC KHI PHÁT HÀNH THÔNG TIN
+## 3. CHECKLIST KIỂM DUYỆT THÔNG TIN TRƯỚC KHI TƯ VẤN
 
-- [ ] Báo giá đã dẫn chiếu chính xác tên chính sách: *Chính sách thanh toán tham khảo – phiên bản demo 3*?
-- [ ] Báo giá đã ghi nhận đầy đủ ngày hiệu lực và mã căn cụ thể chưa?
-- [ ] Tỷ lệ thanh toán các đợt đã đối chiếu đúng cấu trúc: 5% (cọc) – 25% (ký HĐ + nghĩa vụ tài chính xác nhận) – 20% (xây dựng) – 45% (nhận nhà) – 5% (hồ sơ sổ)?
-- [ ] Phần tư vấn gói vay có dựa hoàn toàn vào xác nhận hiện hành của ngân hàng, không tự suy diễn số liệu hay cam kết thay ngân hàng chưa?
-- [ ] Đã đính kèm lưu ý cho khách hàng về việc dữ liệu demo cần đối chiếu với hồ sơ chính thức chưa?', seed_vec768('knowledge-2'), 0, '{"approval_status": "approved", "content_hash": "3eb0dbccd9d3cbf8d03749cda8714290289cf3f1dacaf2bbab507e54f03e8e3a", "document_id": "45e952ba-d0b6-58e4-8b70-56a4278e0d04", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-PAYMENT-POLICY-2026-03", "synthetic": true, "visibility_scope": "public"}'::jsonb),
+Trước khi cung cấp thông tin cho khách hàng hoặc nhà đầu tư, nhân sự liên quan cần tự rà soát:
+
+1. **Kiểm tra phiên bản tài liệu:** Đảm bảo tài liệu sử dụng ghi rõ *Phiên bản demo 3*.
+2. **Kiểm tra nghĩa vụ kèm theo đợt 2:** Đã xác', seed_vec768('knowledge-2'), 0, '{"approval_status": "approved", "content_hash": "2d7ec2724c2dae4a40275422cb43604de8023ec74b5344541adf15cec03c6a3d", "document_id": "45e952ba-d0b6-58e4-8b70-56a4278e0d04", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-PAYMENT-POLICY-2026-03", "synthetic": true, "visibility_scope": "public"}'::jsonb),
   ('55136dcf-8c2a-554d-a524-d6d4a52185d0', 'enterprise_demo', '4619bd29-dffa-561e-9dd4-e915615d1094', '# TÀI LIỆU NỘI BỘ: TÓM TẮT HỒ SƠ QUY HOẠCH CƠ HỘI BÌNH CHÁNH
 
-* **Mã phạm vi:** Internal
-* **Đối tượng sử dụng:** Nhân viên dự án, Bộ phận Kinh doanh (Sales), Bộ phận Đầu tư
-* **Tính chất tài liệu:** Dữ liệu demo / Dữ liệu tổng hợp phục vụ vận hành thử nghiệm
+**Phạm vi áp dụng:** Internal (Lưu hành nội bộ - Bộ phận Dự án, Sales, Đầu tư)
+**Tình trạng tài liệu:** Dữ liệu demo / Dữ liệu tổng hợp ban đầu
 
 ---
 
-### CẢNH BÁO & GIỚI HẠN SỬ DỤNG (DISCLAIMER)
-* Tài liệu này là dữ liệu giả lập (synthetic) / dữ liệu tổng hợp nội bộ dùng cho mục đích demo quy trình.
-* **Không** sử dụng tài liệu này làm kết luận pháp lý, chứng thư định giá hay cơ sở phê duyệt quyết định đầu tư.
-* Chưa cấu thành kết luận quy hoạch hoặc tình trạng pháp lý chính thức. Mọi thông tin bắt buộc phải được đối chiếu và xác nhận trực tiếp qua các hồ sơ, văn bản được cơ quan có thẩm quyền phê duyệt.
+### CẢNH BÁO VÀ GIỚI HẠN SỬ DỤNG
+* **Tính chất dữ liệu:** Toàn bộ thông tin trong tài liệu này là dữ liệu demo/tổng hợp sơ bộ phục vụ mục đích thử nghiệm và rà soát nội bộ.
+* **Nguyên tắc đối chiếu:** Không sử dụng tài liệu này làm kết luận pháp lý, chứng thư định giá hoặc căn cứ ra quyết định phê duyệt đầu tư. Mọi thông tin bắt buộc phải được đối chiếu, xác minh qua các hồ sơ, văn bản chính thức được cơ quan có thẩm quyền và cấp phê duyệt nội bộ ban hành.
 
 ---
 
-### 1. CƠ SỞ DỮ LIỆU ĐÁNH GIÁ HIỆN CÓ
+### 1. BẢNG THÔNG SỐ TỔNG HỢP CƠ BẢN (LOOKUP)
 
-Bảng tổng hợp các thông số cơ bản ghi nhận từ hồ sơ nội bộ:
-
-| Tiêu chí | Thông tin ghi nhận | Ghi chú vận hành |
+| Chỉ số / Hạng mục | Dữ liệu ghi nhận sơ bộ | Ghi chú & Tình trạng |
 | :--- | :--- | :--- |
-| **Khu vực** | Bình Chánh | Nằm trong định hướng phát triển đô thị phía Nam |
-| **Quy mô diện tích** | 48.500 m² | Dữ liệu sơ bộ, cần thẩm tra ranh thửa |
-| **Giá chào tham khảo** | 720 tỷ VND | Giá tham chiếu, chưa qua định giá chính thức |
-| **Tình trạng hồ sơ** | Hồ sơ nội bộ sơ bộ | Chưa phải kết luận quy hoạch hoặc pháp lý |
+| **Khu vực / Địa điểm** | Bình Chánh | Nằm trong định hướng phát triển đô thị phía Nam |
+| **Quy mô quỹ đất** | 48.500 m² | Hồ sơ nội bộ ghi nhận, chưa chốt ranh pháp lý |
+| **Giá chào tham khảo** | 720 tỷ VND | Giá tham khảo, chưa phải giá thẩm định phê duyệt |
+| **Tình trạng quy hoạch - pháp lý** | Đang chờ xác nhận | Chưa phải kết luận quy hoạch hoặc pháp lý chính thức |
 
 ---
 
-### 2. CHECKLIST XÁC NHẬN BẮT BUỘC TRƯỚC THẨM ĐỊNH
+### 2. DANH MỤC HẠNG MỤC CẦN XÁC MINH TRƯỚC THẨM ĐỊNH
 
-Nhân sự phụ trách dự án, đầu tư và kinh doanh phải hoàn thành việc tra cứu, kiểm chứng các hạng mục sau từ các nguồn được phê duyệt trước khi tiến hành bước thẩm định tiếp theo:
+Nhân sự phụ trách dự án, đầu tư và kinh doanh cần hoàn thiện việc xác minh các nội dung sau trước khi tiến hành thẩm định chi tiết:
 
-- [ ] **1. Thông tin pháp lý & quyền sở hữu**
-  - Xác minh chính xác số tờ, số thửa.
-  - Xác nhận thông tin chủ sở hữu hợp pháp.
-  - Kiểm tra tình trạng tranh chấp hiện hữu (nếu có).
+* [ ] **Pháp lý thửa đất & Quyền sở hữu:**
+  * Xác định cụ thể số tờ, số thửa.
+  * Xác minh chính xác chủ sở hữu hợp pháp.
+  * Kiểm tra tình trạng tranh chấp hiện hữu (nếu có).
 
-- [ ] **2. Chỉ số quy hoạch & đất đai từ cơ quan có thẩm quyền**
-  - Xác định chỉ giới đường đỏ và ranh giới quy hoạch chi tiết.
-  - Xác minh mục đích sử dụng đất hiện tại và theo quy hoạch.
-  - Làm rõ hệ số sử dụng đất được cơ quan thẩm quyền phê duyệt.
+* [ ] **Chỉ tiêu quy hoạch & Ranh giới:**
+  * Thu thập dữ liệu chỉ giới đường đỏ và ranh quy hoạch từ cơ quan có thẩm quyền.
+  * Xác định mục đích sử dụng đất chính thức.
+  * Xác nhận hệ số sử dụng đất được cơ quan có thẩm quyền phê duyệt.
 
-- [ ] **3. Hạ tầng & nghĩa vụ triển khai**
-  - Đánh giá hiện trạng kết nối hạ tầng kỹ thuật và hạ tầng xã hội.
-  - Rà soát chi phí giải phóng mặt bằng (nếu phát sinh).
-  - Xác định các nghĩa vụ đầu tư kèm theo.
-  - Làm rõ thời điểm được phép triển khai dự án.
+* [ ] **Hạ tầng & Nghĩa vụ tài chính - triển khai:**
+  * Đánh giá hiện trạng và kết nối hạ tầng kỹ thuật xung quanh khu đất.
+  * Làm rõ chi phí giải phóng mặt bằng thực tế.
+  * Rà soát các nghĩa vụ đầu tư kèm theo.
+  * Xác định thời điểm được phép triển khai dự án theo quy định.
 
-- [ ] **4. Cơ sở định giá thị trường**
-  - Thu thập và đối chiếu giá trị theo ít nhất một bộ giao dịch tương đương có thể kiểm chứng.
-  - Ghi nhận chính xác ngày định giá để làm mốc đối chiếu số liệu.', seed_vec768('knowledge-3'), 0, '{"approval_status": "approved", "content_hash": "7dd5a3e98ae099bc599c0abd90984de96862c6143b230a8b43035bec453487b0", "document_id": "4619bd29-dffa-561e-9dd4-e915615d1094", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": "03b8acba-268e-5051-a3f1-4395eb9f70aa", "page_number": 1, "project_id": null, "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-LAND-PLANNING-2026-01", "synthetic": true, "visibility_scope": "internal"}'::jsonb),
-  ('da5491f0-8b15-56c8-b614-672299f65566', 'enterprise_demo', 'bc2eddf7-ca90-5f1a-99b8-964e06fd9f14', '# QUY TRÌNH CHUYỂN NHU CẦU KHÁCH HÀNG CHO ĐỘI SALES (HANDOFF)
+* [ ] **Cơ sở dữ liệu định giá:**
+  * Đối chiếu giá trị theo ít nhất một bộ giao dịch tương đương có thể kiểm chứng được trên thị trường.
+  * Xác lập rõ ngày định giá tương ứng với bộ dữ liệu so sánh.', seed_vec768('knowledge-3'), 0, '{"approval_status": "approved", "content_hash": "aa83d7a55757febe9dc894171291633b6e97cb8731afa232175563604335fe6c", "document_id": "4619bd29-dffa-561e-9dd4-e915615d1094", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": "03b8acba-268e-5051-a3f1-4395eb9f70aa", "page_number": 1, "project_id": null, "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-LAND-PLANNING-2026-01", "synthetic": true, "visibility_scope": "internal"}'::jsonb),
+  ('da5491f0-8b15-56c8-b614-672299f65566', 'enterprise_demo', 'bc2eddf7-ca90-5f1a-99b8-964e06fd9f14', '# QUY TRÌNH CHUYỂN NHU CẦU KHÁCH HÀNG CHO ĐỘI SALES (INTERNAL LEAD HANDOFF)
 
-> **THÔNG BÁO VỀ DỮ LIỆU DEMO:**
-> Tài liệu này sử dụng dữ liệu tổng hợp phục vụ mục đích demo và thử nghiệm vận hành nội bộ. Nội dung không đại diện cho chính sách pháp lý cuối cùng và không thay thế các quy trình phê duyệt chính thức của doanh nghiệp. Mọi thông tin triển khai thực tế phải được đối chiếu và xác nhận thông qua các hồ sơ, quy định đã được phê duyệt.
-
----
-
-## 1. Thông Tin Chung
-* **Tên tài liệu:** Quy trình chuyển nhu cầu khách hàng cho đội Sales
-* **Phạm vi áp dụng:** Nội bộ (Internal) – Dành cho nhân sự dự án, Sales và bộ phận liên quan
+**Phạm vi áp dụng:** Internal (Nhân viên dự án, Đội ngũ Sales, Bộ phận Đầu tư)
+**Tình trạng tài liệu:** Dữ liệu demo / Tổng hợp dùng cho môi trường thử nghiệm nghiệp vụ nội bộ.
 
 ---
 
-## 2. Tiêu Chuẩn Handoff Hợp Lệ
-
-Yêu cầu chuyển giao nhu cầu khách hàng cho đội Sales chỉ được xem là hợp lệ khi đáp ứng đầy đủ các tiêu chí cốt lõi sau:
-
-* **Mục đích liên hệ:** Có lý do và nhu cầu tiếp cận rõ ràng.
-* **Tình trạng chấp thuận (Consent):** Consent của khách hàng còn hiệu lực tại thời điểm bàn giao.
-* **Dữ liệu tối thiểu bắt buộc:**
-  * Dự án hoặc căn quan tâm.
-  * Ngân sách tự khai của khách hàng.
-  * Khung giờ thuận tiện để liên hệ.
-* **Nguyên tắc bảo mật thông tin hội thoại:** Tuyệt đối không đưa toàn bộ lịch sử hội thoại vào nội dung yêu cầu handoff; chỉ trích xuất đúng các thông tin cần thiết phục vụ xử lý nhu cầu.
+### THÔNG BÁO VỀ GIỚI HẠN SỬ DỤNG & MIỄN TRỪ TRÁCH NHIỆM
+* Đây là tài liệu quy trình mô phỏng (demo) được xây dựng từ dữ liệu tổng hợp.
+* Nội dung này không phải là chính sách pháp lý cuối cùng và không thay thế cho các quy trình phê duyệt chính thức của doanh nghiệp.
+* Tất cả nhân sự tham gia quy trình phải đối chiếu thông tin nghiệp vụ thực tế với các nguồn hồ sơ và văn bản đã được phê duyệt hợp lệ.
 
 ---
 
-## 3. Checklist Kiểm Tra Nghiệp Vụ (Dành Cho Nhân Sự Tiếp Nhận & Chuyển Giao)
+### 1. TIÊU CHÍ BẮT BUỘC CHO MỘT YÊU CẦU HANDOFF HỢP LỆ
 
-Nhân sự thực hiện rà soát tuần tự theo danh sách kiểm tra dưới đây trước khi bàn giao lead:
+Chỉ thực hiện chuyển giao dữ liệu khách hàng (lead handoff) cho đội Sales khi thỏa mãn đầy đủ các điều kiện tiên quyết sau:
 
-- [ ] **Xác nhận Consent:** Kiểm tra và xác nhận consent còn hiệu lực tương ứng theo đúng tenant và dự án mục tiêu.
-- [ ] **Làm sạch dữ liệu:** Loại bỏ toàn bộ dữ liệu không liên quan, thông tin bí mật và các chi tiết tài chính không cần thiết trước khi gửi.
-- [ ] **Khớp nối dữ liệu căn/dự án:** Gắn lead với căn/dự án cụ thể bằng mã nghiệp vụ đã được kiểm tra và xác thực.
-- [ ] **Xác lập thông tin vận hành:** Ghi nhận rõ ràng thời điểm phản hồi, chỉ định chủ sở hữu (owner) và cập nhật trạng thái tiếp nhận trên hệ thống.
-- [ ] **Xử lý rút Consent (Ngoại lệ):** Trường hợp khách hàng thực hiện rút consent:
-  * Lập tức dừng mọi hoạt động liên hệ.
-  * Áp dụng chính sách xoá hoặc ẩn dữ liệu tương ứng theo quy định.
+1. **Mục đích tiếp cận:** Có mục đích liên hệ rõ ràng.
+2. **Tính pháp lý của dữ liệu:** Khách hàng có sự đồng ý (consent) và consent này vẫn còn hiệu lực.
+3. **Bộ dữ liệu tối thiểu bắt buộc:**
+   * Dự án hoặc căn hộ/sản phẩm đang quan tâm.
+   * Ngân sách tự khai của khách hàng.
+   * Khung giờ thuận tiện để liên hệ.
+4. **Giới hạn nội dung bàn giao:** Tuyệt đối không sao chép hoặc chuyển toàn bộ lịch sử hội thoại vào yêu cầu handoff.
 
 ---
 
-## 4. Giới Hạn Sử Dụng Tài Liệu
+### 2. DANH SÁCH KIỂM TRA (CHECKLIST) TRƯỚC KHI BÀN GIAO CHO SALES
 
-* Tài liệu hướng dẫn này được chuẩn hóa nhằm tối ưu cấu trúc tra cứu nhanh cho các nhóm dự án, Sales và đầu tư trong môi trường thử nghiệm.
-* Nghiêm cấm sử dụng các thông tin mẫu trong tài liệu này làm căn cứ pháp lý, cam kết bán hàng hoặc thay thế cho các văn bản phê duyệt chính thức từ ban điều hành.', seed_vec768('knowledge-4'), 0, '{"approval_status": "approved", "content_hash": "f94cdd19e5cb8f825a61ebb09f9e1f5195da81fbf204e9e655da7bac96b1b3f2", "document_id": "bc2eddf7-ca90-5f1a-99b8-964e06fd9f14", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-SALES-HANDOFF-PLAYBOOK-2026-01", "synthetic": true, "visibility_scope": "internal"}'::jsonb)
+Nhân sự phụ trách phải rà soát và đánh dấu hoàn thành toàn bộ các mục dưới đây trước khi cập nhật trạng thái chuyển giao:
+
+* [ ] **Kiểm tra Consent:** Xác nhận consent của khách hàng có hiệu lực theo đúng tenant (đơn vị/hệ thống) và dự án tương ứng.
+* [ ] **Làm sạch dữ liệu:** Loại bỏ toàn bộ các dữ liệu không liên quan, thông tin bảo mật/bí mật, và các thông tin tài chính không cần thiết.
+* [ ] **Định danh sản phẩm:** Gắn lead với đúng căn/dự án bằng mã nghiệp vụ đã được kiểm tra tính chính xác.
+* [ ] **Thiết lập thông tin vận hành:**
+  * Ghi nhận rõ', seed_vec768('knowledge-4'), 0, '{"approval_status": "approved", "content_hash": "d0c483f243c27dade97cb426b1a263b1f906070f95a680c318fc1244d1b80831", "document_id": "bc2eddf7-ca90-5f1a-99b8-964e06fd9f14", "effective_from": "2026-01-01T00:00:00+07:00", "effective_until": "2027-12-31T23:59:59+07:00", "embedding_seed": "deterministic", "opportunity_id": null, "page_number": 1, "project_id": "0973edc2-9fed-5423-be37-51f47c37b864", "section": "Tài liệu demo", "source_url": "demo://real-estate/DOC-SALES-HANDOFF-PLAYBOOK-2026-01", "synthetic": true, "visibility_scope": "internal"}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -1920,19 +1921,19 @@ VALUES
   ('enterprise_demo', '91758f60-0e78-5b1b-804d-9b1e2c573286', 'demo-investment-analyst', 'investment_report.submitted', 'investment_report', '4a5833b6-4d45-5eda-a94a-d0bdcb04c7e0', '862488b0-aa34-54e1-893f-97c7a8eb5f3b', 'portfolio-investment-request-11', '{"synthetic": true}'::jsonb)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO knowledge_sources (tenant_id, id, user_id, source_type, name, code_name, uri, status, visibility_scope, approval_status, owner_unit, content_version, effective_from, effective_until, approved_by, approved_at, source_record_id, legal_entity_code, project_id, checksum_sha256, metadata)
+INSERT INTO knowledge_sources (tenant_id, id, user_id, source_type, name, summary, code_name, uri, status, visibility_scope, approval_status, owner_unit, content_version, effective_from, effective_until, approved_by, approved_at, source_record_id, legal_entity_code, project_id, checksum_sha256, metadata)
 VALUES
-  ('enterprise_demo', 'f79292b3-0b4d-5760-ae14-7b2b006fa0cd', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Nam Sài Gòn', 'DOC-PORTFOLIO-01', 'demo://real-estate/DOC-PORTFOLIO-01', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-01', 'ENT_RE_DEMO_01', '9145402e-05b6-5065-9f31-769699aca011', '75bc152f5ff531abe4ac9ddeec8a63904e31b403f0c085bffea268ec9eb0249e', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '42d3abad-7f03-56ac-8a6f-0e0ef59afef6', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Thủ Đức Garden', 'DOC-PORTFOLIO-02', 'demo://real-estate/DOC-PORTFOLIO-02', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-02', 'ENT_RE_DEMO_02', '6f4dcc05-b3e5-5058-82c2-7f31c8ccb7f3', 'b619e886c58d6bcc8417c42082fcf5fa3c8034fe6a014ca1aa9807c7ab623dd5', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '271b4c11-0f49-5a1e-b936-5cb04e372b03', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Bình Chánh Green', 'DOC-PORTFOLIO-03', 'demo://real-estate/DOC-PORTFOLIO-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-03', 'ENT_RE_DEMO_03', '4949d2f2-8d02-539a-9418-ff8dee06a822', '17b25e6da4f3541c351d4744901fe33a2857739d2d7a4af6ee0a7a9a1e0c2366', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '0c5b3df8-6753-5be1-9764-376ec5a5dab6', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Nhà Bè Riverside', 'DOC-PORTFOLIO-04', 'demo://real-estate/DOC-PORTFOLIO-04', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-04', 'ENT_RE_DEMO_04', '5ab255ef-5bac-5981-951a-a3bb0d62a079', '587931a8c38f77e42d785073cc317886a94f83d5fc1a4d863a770a84b2921b04', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', 'cf400804-f6b5-581a-a2f3-d7d6668f07a0', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Bình Dương Central', 'DOC-PORTFOLIO-05', 'demo://real-estate/DOC-PORTFOLIO-05', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-05', 'ENT_RE_DEMO_05', '319951bf-1d6f-5326-9085-760b2e95c969', '67398e1cc8a00fa848af9d47383d58102c4f23852c958adde48cf29b1f876efc', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '56a4ff17-6a97-5055-9490-156c0c6d3ed1', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Dĩ An Station', 'DOC-PORTFOLIO-06', 'demo://real-estate/DOC-PORTFOLIO-06', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-06', 'ENT_RE_DEMO_06', '4779f49b-ff27-57d8-a95a-5bea4a56bf00', '8549887e62e6ccee974c50e99bd2679670999a80bddde6478d642abf924b07aa', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '05dcfbc7-e3e6-5225-b33a-e4c0663f322d', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Biên Hòa Park', 'DOC-PORTFOLIO-07', 'demo://real-estate/DOC-PORTFOLIO-07', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-07', 'ENT_RE_DEMO_07', '00801dc1-c9d5-51d0-a1b5-38a247fb36bb', '44a1c57434ab2201ded213cad89aa7f84a2280293da6ed680868df00edd03b5d', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', 'a2eb0abe-6f74-5315-a0cd-b8abdd93338c', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Long Thành Gateway', 'DOC-PORTFOLIO-08', 'demo://real-estate/DOC-PORTFOLIO-08', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-08', 'ENT_RE_DEMO_08', 'af9bc378-4465-516f-8d40-b88a51ceb072', 'b553aaa17e1dd46df52796e763679d48803d172e4e7bf0d91c487d818e4be0f5', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', 'f7eb1945-3dc0-52ea-9742-1ca4c5ee7856', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Đà Nẵng Bay', 'DOC-PORTFOLIO-09', 'demo://real-estate/DOC-PORTFOLIO-09', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-09', 'ENT_RE_DEMO_09', '56cc8179-5d2c-57e9-8680-2b152b940b52', '8eac688aae6d376665d8f0581f89e7803bf6d85c58346f155d4d3f4e1fb1e476', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', 'd2dd7bad-6f6a-5333-b1bc-af13598e009c', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Hà Đông Residence', 'DOC-PORTFOLIO-10', 'demo://real-estate/DOC-PORTFOLIO-10', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-10', 'ENT_RE_DEMO_10', '95f424b3-f1fe-5ae2-a685-598cb3abc9c6', '5885b69a59df75b68f0cd8d3c9cd2bb767a97fa4e04c353fa391091a38cda694', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
-  ('enterprise_demo', '5544a62e-8e22-5546-aed5-dd3de9704a78', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Gia Lâm Lake', 'DOC-PORTFOLIO-11', 'demo://real-estate/DOC-PORTFOLIO-11', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-11', 'ENT_RE_DEMO_11', 'a874d044-9eb9-5181-aef4-6ccd7a156e3e', 'd51813c1d843a86db7cff0b21b58a6603eb111ea39c9a44550e1afcf74c9f711', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb)
+  ('enterprise_demo', 'f79292b3-0b4d-5760-ae14-7b2b006fa0cd', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Nam Sài Gòn', 'ENTERPRISE Nam Sài Gòn là dự án demo tại Quận 7, TP. Hồ Chí Minh, gồm căn hộ gần khu thương mại. Căn A-0601 có 2 phòng ngủ, diện tích thông thủy 62 m2 và giá tham khảo 3,350,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-01', 'demo://real-estate/DOC-PORTFOLIO-01', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-01', 'ENT_RE_DEMO_01', '9145402e-05b6-5065-9f31-769699aca011', '75bc152f5ff531abe4ac9ddeec8a63904e31b403f0c085bffea268ec9eb0249e', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '42d3abad-7f03-56ac-8a6f-0e0ef59afef6', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Thủ Đức Garden', 'ENTERPRISE Thủ Đức Garden là dự án demo tại Thủ Đức, TP. Hồ Chí Minh, gồm căn hộ gần khu công nghệ. Căn A-0701 có 2 phòng ngủ, diện tích thông thủy 64 m2 và giá tham khảo 3,500,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-02', 'demo://real-estate/DOC-PORTFOLIO-02', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-02', 'ENT_RE_DEMO_02', '6f4dcc05-b3e5-5058-82c2-7f31c8ccb7f3', 'b619e886c58d6bcc8417c42082fcf5fa3c8034fe6a014ca1aa9807c7ab623dd5', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '271b4c11-0f49-5a1e-b936-5cb04e372b03', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Bình Chánh Green', 'ENTERPRISE Bình Chánh Green là dự án demo tại Bình Chánh, TP. Hồ Chí Minh, gồm căn hộ gần công viên. Căn A-0801 có 2 phòng ngủ, diện tích thông thủy 66 m2 và giá tham khảo 3,650,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-03', 'demo://real-estate/DOC-PORTFOLIO-03', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-03', 'ENT_RE_DEMO_03', '4949d2f2-8d02-539a-9418-ff8dee06a822', '17b25e6da4f3541c351d4744901fe33a2857739d2d7a4af6ee0a7a9a1e0c2366', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '0c5b3df8-6753-5be1-9764-376ec5a5dab6', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Nhà Bè Riverside', 'ENTERPRISE Nhà Bè Riverside là dự án demo tại Nhà Bè, TP. Hồ Chí Minh, gồm căn hộ hướng sông. Căn A-0901 có 2 phòng ngủ, diện tích thông thủy 68 m2 và giá tham khảo 3,800,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-04', 'demo://real-estate/DOC-PORTFOLIO-04', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-04', 'ENT_RE_DEMO_04', '5ab255ef-5bac-5981-951a-a3bb0d62a079', '587931a8c38f77e42d785073cc317886a94f83d5fc1a4d863a770a84b2921b04', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', 'cf400804-f6b5-581a-a2f3-d7d6668f07a0', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Bình Dương Central', 'ENTERPRISE Bình Dương Central là dự án demo tại Thủ Dầu Một, Bình Dương, gồm căn hộ gần trung tâm hành chính. Căn A-1001 có 2 phòng ngủ, diện tích thông thủy 70 m2 và giá tham khảo 3,950,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-05', 'demo://real-estate/DOC-PORTFOLIO-05', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-05', 'ENT_RE_DEMO_05', '319951bf-1d6f-5326-9085-760b2e95c969', '67398e1cc8a00fa848af9d47383d58102c4f23852c958adde48cf29b1f876efc', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '56a4ff17-6a97-5055-9490-156c0c6d3ed1', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Dĩ An Station', 'ENTERPRISE Dĩ An Station là dự án demo tại Dĩ An, Bình Dương, gồm căn hộ gần đầu mối giao thông. Căn A-1101 có 2 phòng ngủ, diện tích thông thủy 72 m2 và giá tham khảo 4,100,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-06', 'demo://real-estate/DOC-PORTFOLIO-06', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-06', 'ENT_RE_DEMO_06', '4779f49b-ff27-57d8-a95a-5bea4a56bf00', '8549887e62e6ccee974c50e99bd2679670999a80bddde6478d642abf924b07aa', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '05dcfbc7-e3e6-5225-b33a-e4c0663f322d', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Biên Hòa Park', 'ENTERPRISE Biên Hòa Park là dự án demo tại Biên Hòa, Đồng Nai, gồm căn hộ gần công viên. Căn A-1201 có 2 phòng ngủ, diện tích thông thủy 74 m2 và giá tham khảo 4,250,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-07', 'demo://real-estate/DOC-PORTFOLIO-07', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-07', 'ENT_RE_DEMO_07', '00801dc1-c9d5-51d0-a1b5-38a247fb36bb', '44a1c57434ab2201ded213cad89aa7f84a2280293da6ed680868df00edd03b5d', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', 'a2eb0abe-6f74-5315-a0cd-b8abdd93338c', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Long Thành Gateway', 'ENTERPRISE Long Thành Gateway là dự án demo tại Long Thành, Đồng Nai, gồm căn hộ gần khu thương mại. Căn A-1301 có 3 phòng ngủ, diện tích thông thủy 76 m2 và giá tham khảo 4,400,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-08', 'demo://real-estate/DOC-PORTFOLIO-08', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-08', 'ENT_RE_DEMO_08', 'af9bc378-4465-516f-8d40-b88a51ceb072', 'b553aaa17e1dd46df52796e763679d48803d172e4e7bf0d91c487d818e4be0f5', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', 'f7eb1945-3dc0-52ea-9742-1ca4c5ee7856', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Đà Nẵng Bay', 'ENTERPRISE Đà Nẵng Bay là dự án demo tại Hải Châu, Đà Nẵng, gồm căn hộ gần trung tâm. Căn A-1401 có 3 phòng ngủ, diện tích thông thủy 78 m2 và giá tham khảo 4,550,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-09', 'demo://real-estate/DOC-PORTFOLIO-09', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-09', 'ENT_RE_DEMO_09', '56cc8179-5d2c-57e9-8680-2b152b940b52', '8eac688aae6d376665d8f0581f89e7803bf6d85c58346f155d4d3f4e1fb1e476', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', 'd2dd7bad-6f6a-5333-b1bc-af13598e009c', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Hà Đông Residence', 'ENTERPRISE Hà Đông Residence là dự án demo tại Hà Đông, Hà Nội, gồm căn hộ gần trường học. Căn A-1501 có 3 phòng ngủ, diện tích thông thủy 80 m2 và giá tham khảo 4,700,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-10', 'demo://real-estate/DOC-PORTFOLIO-10', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-10', 'ENT_RE_DEMO_10', '95f424b3-f1fe-5ae2-a685-598cb3abc9c6', '5885b69a59df75b68f0cd8d3c9cd2bb767a97fa4e04c353fa391091a38cda694', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb),
+  ('enterprise_demo', '5544a62e-8e22-5546-aed5-dd3de9704a78', 'demo-knowledge-admin', 'knowledge_base_article', 'Hồ sơ giới thiệu ENTERPRISE Gia Lâm Lake', 'ENTERPRISE Gia Lâm Lake là dự án demo tại Gia Lâm, Hà Nội, gồm căn hộ gần hồ cảnh quan. Căn A-1601 có 3 phòng ngủ, diện tích thông thủy 82 m2 và giá tham khảo 4,850,000,000 VND. Bảng hàng cập nhật ngày 04/12/2026; giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, không phải chào bán thực tế.', 'DOC-PORTFOLIO-11', 'demo://real-estate/DOC-PORTFOLIO-11', 'active', 'public', 'approved', 'Business Director', 1, '2026-01-01T00:00:00+07:00', '2027-12-31T23:59:59+07:00', 'demo-reviewer', '2026-12-04T07:30:00+07:00', 'DOC-PORTFOLIO-11', 'ENT_RE_DEMO_11', 'a874d044-9eb9-5181-aef4-6ccd7a156e3e', 'd51813c1d843a86db7cff0b21b58a6603eb111ea39c9a44550e1afcf74c9f711', '{"embedding_status": "pending_semantic", "language": "vi", "synthetic": true}'::jsonb)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO knowledge_chunks (tenant_id, id, source_id, content, embedding, chunk_sequence, metadata)
@@ -5099,6 +5100,7 @@ ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- 10.1 Canonical user-role assignments
+-- ---------------------------------------------------------------------------
 INSERT INTO enterprise_user_roles (
     tenant_id, user_id, role_code, is_primary, assigned_by
 )
