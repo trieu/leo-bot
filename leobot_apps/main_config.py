@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import secrets
@@ -122,6 +123,15 @@ CHAT_MAX_MESSAGE_LENGTH = _positive_int("CHAT_MAX_MESSAGE_LENGTH", 1000)
 CHAT_MAX_VISITOR_ID_LENGTH = _positive_int(
     "CHAT_MAX_VISITOR_ID_LENGTH", 255
 )
+CHAT_HISTORY_RETENTION_DAYS = _positive_int(
+    "CHAT_HISTORY_RETENTION_DAYS", 30
+)
+CHAT_HISTORY_CLEANUP_INTERVAL_HOURS = _positive_int(
+    "CHAT_HISTORY_CLEANUP_INTERVAL_HOURS", 24
+)
+CHAT_HISTORY_RETENTION_TENANT_ID = (
+    os.getenv("CHAT_HISTORY_RETENTION_TENANT_ID", "default").strip() or "default"
+)
 
 # --- Redis ---
 REDIS_HOST = os.getenv("REDIS_USER_SESSION_HOST") or "localhost"
@@ -236,8 +246,24 @@ async def leobot_lifespan(app: FastAPI):
     logger.info("🔄 Initializing LEO BOT and loading configs ...")
     logger.info(f" HOSTNAME: {HOSTNAME}")
     logger.info(f" LEOBOT_DEV_MODE: {LEOBOT_DEV_MODE}")
-    yield
-    logger.info("🛑 Shutting down LEO BOT ...")
+    from leoai.chat.storage import run_chat_history_retention_loop
+
+    retention_task = asyncio.create_task(
+        run_chat_history_retention_loop(
+            tenant_id=CHAT_HISTORY_RETENTION_TENANT_ID,
+            retention_days=CHAT_HISTORY_RETENTION_DAYS,
+            interval_hours=CHAT_HISTORY_CLEANUP_INTERVAL_HOURS,
+        )
+    )
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        try:
+            await retention_task
+        except asyncio.CancelledError:
+            pass
+        logger.info("🛑 Shutting down LEO BOT ...")
 
 
 security = HTTPBasic()

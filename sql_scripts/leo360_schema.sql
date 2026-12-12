@@ -404,6 +404,8 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_recent
     ON chat_sessions (tenant_id, user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_retention
+    ON chat_sessions (tenant_id, created_at);
 
 CREATE OR REPLACE FUNCTION ensure_chat_session_before_message()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -497,6 +499,8 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_tenant_role
     ON chat_messages (tenant_id, role);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_tsv
     ON chat_messages USING GIN (to_tsvector('english', message));
+CREATE INDEX IF NOT EXISTS idx_chat_messages_retention
+    ON chat_messages (tenant_id, created_at);
 
 -- ---------------------------------------------------------------------------
 -- chat_message_embeddings
@@ -554,6 +558,8 @@ CREATE INDEX IF NOT EXISTS idx_context_cdp_profile
     ON conversational_context (tenant_id, cdp_profile_id);
 CREATE INDEX IF NOT EXISTS idx_context_session
     ON conversational_context (tenant_id, user_id, chat_session_id, touchpoint_id);
+CREATE INDEX IF NOT EXISTS idx_context_retention
+    ON conversational_context (tenant_id, updated_at);
 -- (the old idx_context_user (user_id) is dropped: the PK now covers tenant+user lookups)
 
 -- Unchanged: vector index, filtered to rows that have an embedding.

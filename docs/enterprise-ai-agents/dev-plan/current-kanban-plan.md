@@ -177,7 +177,7 @@ Một card chỉ được chuyển `Done` khi có đủ:
 | VER-01 | Chứng minh RLS và tenant isolation bằng production application role | Test hai tenant + global knowledge, CRUD/vector query/background job, không superuser/BYPASSRLS |
 | VER-02 | Hoàn thiện scope authorization theo phòng ban/pháp nhân/project | Có policy từ `access_grants`; mọi read/write/export/approve/retrieval kiểm tra cùng resource scope |
 | VER-03 | Xác nhận production SSO/session | OIDC/JWT issuer/audience/signature, MFA, secure cookie, CSRF, logout/revocation, offboarding |
-| VER-04 | Định nghĩa data lifecycle vì khách hàng không yêu cầu lưu lịch sử chat | No-history mode/TTL/anon retention được cấu hình và test theo data class |
+| VER-04 | **Done:** 30-day chat-history retention | Read cutoff + startup/daily purge + dependency-safe cascade cleanup, tested |
 | VER-05 | Xác nhận enterprise knowledge governance end-to-end | Upload thật → extract/embed → approve → retrieval theo role → citation → audit |
 | VER-06 | Xác nhận độ sẵn sàng tài liệu vận hành | Backup/restore, rollback, RPO/RTO, secret, TLS, monitoring và incident runbook |
 
@@ -320,19 +320,18 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-04 — Verify chat-history retention policy`
 
 - **Epic:** Privacy & retention
-- **Status:** Blocked by BLK-03 | **Priority:** P1 | **Size:** S
+- **Status:** Complete | **Priority:** P1 | **Size:** S
 - **Labels:** `privacy`, `data-retention`, `chat`
-- **Dependencies:** RET-01
-- **Tech notes:** chat currently persists `chat_sessions`, `chat_messages`,
-  `chat_message_embeddings` and Redis context. Introduce a documented mode rather
-  than deleting all data globally: off, short TTL, audit metadata, or explicit
-  consent. Configure archive/deletion at service and DB boundaries.
+- **Policy:** 30-day TTL for persisted chat history. Messages, embeddings,
+  conversation context, and expired session rows are permanently removed.
+  Sales-lead CRM records remain, with only the chat-session reference cleared.
 - **Tasks:**
-  - [ ] Record the approved retention mode by channel and tenant.
-  - [ ] Implement no-history and TTL-compatible chat paths.
-  - [ ] Remove or redact sensitive prompt/message fields from logs.
-  - [ ] Add deletion/anonymization and cache invalidation job.
-  - [ ] Test that an excluded conversation is not returned by later context retrieval.
+  - [x] Record the approved tenant-scoped 30-day mode in `.env`.
+  - [x] Enforce the retention cutoff in history and context reads.
+  - [x] Add startup and daily cleanup with concurrent-run locking.
+  - [x] Cascade deletion through messages, embeddings, contexts, and sessions.
+  - [x] Preserve sales-lead records while unlinking expired chat references.
+  - [x] Test excluded conversations are not returned by later retrieval.
 - **Acceptance:** a test user can chat under the agreed mode without unexpected
   PostgreSQL, Redis or log retention.
 

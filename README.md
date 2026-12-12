@@ -458,7 +458,14 @@ RATE_LIMIT_MAX_MESSAGES=30
 RATE_LIMIT_WINDOW_SECONDS=60
 SURVEY_RATE_LIMIT_MAX_REQUESTS=50
 SURVEY_RATE_LIMIT_WINDOW_SECONDS=60
+CHAT_HISTORY_RETENTION_DAYS=30
+CHAT_HISTORY_CLEANUP_INTERVAL_HOURS=24
+CHAT_HISTORY_RETENTION_TENANT_ID=default
 ```
+
+Chat messages, embeddings, conversation context, and expired sessions are
+purged after 30 days by default. Reads apply the same cutoff, and linked sales
+leads retain their CRM record after the chat reference is removed.
 
 Facebook Messenger and Zalo OA webhooks use:
 

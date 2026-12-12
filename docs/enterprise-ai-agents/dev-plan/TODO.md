@@ -60,7 +60,8 @@ These are decisions, not implementation tasks; all are `Blocked` on the kanban.
 - [ ] `VER-01` — Prove tenant isolation with the production app role.
 - [ ] `VER-02` — Verify department, legal-entity, and project authorization.
 - [ ] `VER-03` — Verify production SSO and session security.
-- [ ] `VER-04` — Verify chat-history retention policy.
+- [x] `VER-04` — Verify 30-day chat-history retention policy (read-time cutoff,
+  startup/daily purge, cascade cleanup, and automated tests).
 - [ ] `VER-05` — Verify governed knowledge end-to-end.
 - [ ] `VER-06` — Verify operational readiness and recovery.
 

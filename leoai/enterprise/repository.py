@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import (
 from uuid6 import uuid7
 
 from leoai.infrastructure.database import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
+from leobot_apps.main_config import CHAT_HISTORY_RETENTION_DAYS
 from leoai.enterprise.data.enterprise_data_query import EnterpriseAnalyticsQuery
 from leoai.surveys.models import customer_survey_responses, customer_surveys
 from leoai.enterprise.errors import (
@@ -2837,6 +2838,7 @@ class TenantKnowledgeRepository:
                 "tenant_id": tenant_id,
                 "page_size": page_size,
                 "offset": (page - 1) * page_size,
+                "chat_retention_days": CHAT_HISTORY_RETENTION_DAYS,
             }
             filters = []
             if search:
@@ -2905,6 +2907,8 @@ class TenantKnowledgeRepository:
                                WHERE cm.tenant_id = cp.tenant_id
                                  AND cm.cdp_profile_id = cp.cdp_profile_id
                                  AND cm.role = 'user'
+                                 AND cm.created_at >= NOW()
+                                     - (:chat_retention_days * INTERVAL '1 day')
                            ) AS question_count,
                            GREATEST(
                                cp.updated_at,
@@ -2920,6 +2924,8 @@ class TenantKnowledgeRepository:
                                    FROM chat_messages AS cm
                                    WHERE cm.tenant_id = cp.tenant_id
                                      AND cm.cdp_profile_id = cp.cdp_profile_id
+                                     AND cm.created_at >= NOW()
+                                         - (:chat_retention_days * INTERVAL '1 day')
                                ), '-infinity'::timestamptz)
                            ) AS last_activity_at
                     FROM customer_profile AS cp
@@ -3019,6 +3025,8 @@ class TenantKnowledgeRepository:
                         WHERE cm.tenant_id = :tenant_id
                           AND cm.cdp_profile_id = :cdp_profile_id
                           AND cm.role = 'user'
+                          AND cm.created_at >= NOW()
+                              - (:chat_retention_days * INTERVAL '1 day')
                     ) AS profile_activity
                     ORDER BY occurred_at DESC
                     LIMIT 30
@@ -3026,6 +3034,7 @@ class TenantKnowledgeRepository:
                 {
                     "tenant_id": tenant_id,
                     "cdp_profile_id": cdp_profile_id,
+                    "chat_retention_days": CHAT_HISTORY_RETENTION_DAYS,
                 },
             )
         return {
