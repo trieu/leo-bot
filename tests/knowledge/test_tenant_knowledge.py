@@ -1896,6 +1896,21 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "frame-src 'self' https://www.google.com https://maps.google.com" in response.headers[
         "content-security-policy"
     ]
+    assert "style-src 'self' 'unsafe-inline'" in response.headers[
+        "content-security-policy"
+    ]
+    assert "worker-src 'self' blob:" in response.headers[
+        "content-security-policy"
+    ]
+    assert "font-src 'self' data:" in response.headers[
+        "content-security-policy"
+    ]
+    style_csp = next(
+        part
+        for part in response.headers["content-security-policy"].split(";")
+        if part.strip().startswith("style-src ")
+    )
+    assert "nonce-" not in style_csp
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
@@ -1926,11 +1941,23 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         Path(__file__).parents[2]
         / "resources/js/admin/mathjax-config.js"
     ).read_text()
+    assert "versionWarnings: false" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert "enterprise-response-entity-detail" in enterprise_chat_js
+    assert "entityMatchConfidence" in enterprise_chat_js
     assert '"$"' in (
         Path(__file__).parents[2]
         / "resources/js/admin/mathjax-config.js"
     ).read_text()
     assert "typesetPromise" in enterprise_chat_js
+    assert "mathRenderQueue" in enterprise_chat_js
+    assert "linkEvidenceCitations" in enterprise_chat_js
+    assert 'link.href = `#${messageId}-evidence-${reference}`' in enterprise_chat_js
+    assert "details.open = true" in enterprise_chat_js
+    assert 'target.classList.add("is-highlighted")' in enterprise_chat_js
+    assert "targetId" in dashboard_templates
     precompiled_templates = (
         Path(__file__).parents[2]
         / "resources/js/admin/templates.precompiled.js"
@@ -1975,7 +2002,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n="navCustomers"' not in response.text
     assert "font-awesome" not in response.text.casefold()
     assert "nonce-" in response.headers["content-security-policy"]
-    assert "unsafe-inline" not in response.headers["content-security-policy"]
+    csp_parts = response.headers["content-security-policy"].split(";")
+    script_csp = next(part for part in csp_parts if part.strip().startswith("script-src "))
+    assert "unsafe-inline" not in script_csp
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
 

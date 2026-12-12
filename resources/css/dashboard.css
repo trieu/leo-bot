@@ -26,6 +26,38 @@
   color: var(--leo-blue-strong);
 }
 
+.enterprise-entity-resolution > div {
+  display: grid;
+  gap: .25rem;
+}
+
+.enterprise-entity-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.enterprise-entity-type {
+  padding: .15rem .45rem;
+  border-radius: 999px;
+  color: var(--leo-blue-strong);
+  background: #e5efff;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.enterprise-entity-location,
+.enterprise-entity-confidence {
+  color: var(--leo-muted);
+  font-size: .72rem;
+}
+
+.enterprise-response-entity-detail .enterprise-message-body {
+  padding-bottom: .2rem;
+}
+
 .enterprise-entity-resolution small {
   color: var(--leo-muted);
 }
@@ -1238,6 +1270,16 @@ input {
   color: #15803d;
   font-size: 0.68rem;
   font-weight: 750;
+}
+
+.enterprise-evidence-reference.is-highlighted {
+  color: #fff;
+  background: var(--leo-blue);
+  box-shadow: 0 0 0 4px rgba(36, 99, 235, 0.16);
+  transition:
+    color 120ms ease,
+    background 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .governance-health {
@@ -7580,6 +7622,28 @@ body.processing-jobs-active .content {
   color: var(--leo-blue-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.enterprise-citation {
+  display: inline-block;
+  margin: 0 0.08rem;
+  padding: 0 0.26rem;
+  border-radius: 0.3rem;
+  color: var(--leo-blue-strong);
+  background: #edf4ff;
+  font-size: 0.92em;
+  font-weight: 750;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.enterprise-citation:hover,
+.enterprise-citation:focus-visible {
+  color: #153eaa;
+  background: #dceaff;
+  outline: 2px solid rgba(36, 99, 235, 0.25);
+  outline-offset: 1px;
+  text-decoration: none;
 }
 
 .enterprise-message-body mjx-container {

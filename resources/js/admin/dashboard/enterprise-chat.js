@@ -24,6 +24,8 @@
       this.render = renderTemplate;
       this.clearError = clearError;
       this.showError = showError;
+      this.messageSequence = 0;
+      this.mathRenderQueue = Promise.resolve();
     }
 
     renderMarkdown(markdown) {
@@ -139,15 +141,20 @@
 
     async renderMath(body) {
       if (!window.MathJax) return;
-      try {
-        if (window.MathJax.startup?.promise) {
-          await window.MathJax.startup.promise;
-        }
-        if (!window.MathJax.typesetPromise) return;
-        await window.MathJax.typesetPromise([body]);
-      } catch (error) {
-        console.warn("Unable to render enterprise chat mathematics.", error);
-      }
+      this.mathRenderQueue = this.mathRenderQueue
+        .catch(() => {})
+        .then(async () => {
+          try {
+            if (window.MathJax.startup?.promise) {
+              await window.MathJax.startup.promise;
+            }
+            if (!window.MathJax.typesetPromise) return;
+            await window.MathJax.typesetPromise([body]);
+          } catch (error) {
+            console.warn("Unable to render enterprise chat mathematics.", error);
+          }
+        });
+      await this.mathRenderQueue;
     }
 
     agentLabel(agentType) {
@@ -180,6 +187,8 @@
           : this.agentLabel(agentType),
       });
       const article = template.content.firstElementChild;
+      const messageId = `enterprise-message-${++this.messageSequence}`;
+      article.id = messageId;
       const body = this.dom.one(".enterprise-message-body", article);
       if (role === "assistant") {
         const rendered = this.renderMarkdown(text);
@@ -193,12 +202,16 @@
             body.appendChild(rendered.content.firstChild);
           }
         }
+        if (entityResolution?.primary_entity) {
+          article.classList.add("enterprise-response-entity-detail");
+        }
       } else {
         body.textContent = text;
       }
 
       if (role === "assistant" && evidence.length) {
-        article.appendChild(this.createEvidence(evidence));
+        article.appendChild(this.createEvidence(evidence, messageId));
+        this.linkEvidenceCitations(body, evidence, messageId);
       }
       if (role === "assistant" && entityResolution?.primary_entity) {
         article.appendChild(this.createEntityResolution(entityResolution));
@@ -219,12 +232,13 @@
       return article;
     }
 
-    createEvidence(evidence) {
+    createEvidence(evidence, messageId) {
       const template = document.createElement("template");
       template.innerHTML = this.render("enterprise-chat-evidence", {
         summary: this.t("evidenceReferences", {count: evidence.length}),
         evidence: evidence.map(item => ({
           reference: item.reference,
+          targetId: `${messageId}-evidence-${item.reference}`,
           title: item.title,
           source: item.resource
             ? this.humanize(item.resource)
@@ -235,6 +249,68 @@
       return template.content.firstElementChild;
     }
 
+    linkEvidenceCitations(body, evidence, messageId) {
+      const references = new Set(
+        evidence.map(item => String(item.reference || ""))
+      );
+      const walker = document.createTreeWalker(
+        body,
+        NodeFilter.SHOW_TEXT,
+        {
+          acceptNode(node) {
+            if (
+              !node.nodeValue?.includes("[E")
+              || node.parentElement?.closest("a, code, pre, script, style")
+            ) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        }
+      );
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(node => {
+        const text = node.nodeValue;
+        const fragment = document.createDocumentFragment();
+        let cursor = 0;
+        let matched = false;
+        for (const match of text.matchAll(/\[(E\d+)\]/g)) {
+          const reference = match[1];
+          if (!references.has(reference)) continue;
+          matched = true;
+          fragment.append(text.slice(cursor, match.index));
+          const link = document.createElement("a");
+          link.className = "enterprise-citation";
+          link.href = `#${messageId}-evidence-${reference}`;
+          link.dataset.evidenceReference = reference;
+          link.textContent = `[${reference}]`;
+          link.setAttribute(
+            "aria-label",
+            `${reference} ${this.t("evidenceReference")}`
+          );
+          fragment.appendChild(link);
+          cursor = match.index + match[0].length;
+        }
+        if (!matched) return;
+        fragment.append(text.slice(cursor));
+        node.replaceWith(fragment);
+      });
+      body.addEventListener("click", event => {
+        const link = event.target.closest?.(".enterprise-citation");
+        if (!link || !link.hash) return;
+        const target = document.getElementById(link.hash.slice(1));
+        if (!target) return;
+        event.preventDefault();
+        const details = target.closest("details");
+        if (details) details.open = true;
+        target.scrollIntoView({behavior: "smooth", block: "center"});
+        target.focus({preventScroll: true});
+        target.classList.add("is-highlighted");
+        window.setTimeout(() => target.classList.remove("is-highlighted"), 1600);
+      });
+    }
+
     createEntityResolution(resolution) {
       const primary = resolution.primary_entity;
       const sources = resolution.knowledge_sources || [];
@@ -243,9 +319,30 @@
       const heading = document.createElement("strong");
       heading.textContent = this.t("entityResolved");
       const body = document.createElement("div");
-      const labels = [primary.code, primary.title, primary.location]
-        .filter(Boolean);
-      body.textContent = labels.join(" · ");
+      const identity = document.createElement("span");
+      identity.className = "enterprise-entity-identity";
+      const type = document.createElement("span");
+      type.className = "enterprise-entity-type";
+      type.textContent = this.humanize(primary.resource);
+      const title = document.createElement("strong");
+      title.textContent = [primary.code, primary.title].filter(Boolean).join(" · ");
+      identity.append(type, title);
+      body.appendChild(identity);
+      if (primary.location) {
+        const location = document.createElement("span");
+        location.className = "enterprise-entity-location";
+        location.textContent = primary.location;
+        body.appendChild(location);
+      }
+      if (Number.isFinite(primary.confidence)) {
+        const confidence = document.createElement("small");
+        confidence.className = "enterprise-entity-confidence";
+        confidence.textContent = this.t(
+          "entityMatchConfidence",
+          {value: Math.round(primary.confidence * 100)}
+        );
+        body.appendChild(confidence);
+      }
       section.append(heading, body);
       if (sources.length) {
         const sourceLine = document.createElement("small");

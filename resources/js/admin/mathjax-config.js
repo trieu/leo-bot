@@ -33,6 +33,7 @@
       }
     },
     loader: {
+      versionWarnings: false,
       load: [
         "[tex]/ams",
         "[tex]/newcommand",

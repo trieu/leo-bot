@@ -1754,6 +1754,7 @@ class EnterpriseChatService:
                         tenant_id,
                     )
         terms = self._search_terms(clean_question)
+        entity_detail_requested = self._is_entity_detail_question(clean_question)
         entity_resolution = EntityResolutionResult(
             original_question=clean_question,
             optimized_question=clean_question,
@@ -1845,22 +1846,69 @@ class EnterpriseChatService:
                 "Enterprise knowledge is temporarily unavailable."
             ) from exc
 
-        facts, evidence = self._build_evidence(
-            None if document_scoped else agent_data["overview"].counts,
-            ()
-            if document_scoped
-            else zip(
+        entity_detail_question = bool(
+            entity_detail_requested
+            and question_id is None
+            and entity_resolution.primary_entity is not None
+        )
+
+        primary_record_groups: Sequence[
+            tuple[str, Sequence[dict[str, Any]]]
+        ] = ()
+        if (
+            entity_detail_question
+            and entity_resolution.primary_entity is not None
+        ):
+            primary_record_groups = self._primary_record_groups(
                 ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
                 agent_data["record_groups"],
+                entity_resolution,
+            )
+
+        facts, evidence = self._build_evidence(
+            (
+                None
+                if document_scoped or entity_detail_question
+                else agent_data["overview"].counts
+            ),
+            (
+                ()
+                if document_scoped
+                else primary_record_groups
+                if entity_detail_question
+                else zip(
+                    ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                    agent_data["record_groups"],
+                )
             ),
             chunks,
-            executive_brief=agent_data.get("executive_brief", (None, [])),
-            investment_pipeline=agent_data.get("investment_pipeline", []),
-            project_performance=agent_data.get("project_performance", []),
-            metric_values=agent_data.get("metric_values", []),
-            profiles=agent_data.get("profiles"),
-            surveys=agent_data.get("surveys"),
-            analytics=agent_data.get("analytics", []),
+            executive_brief=(
+                (None, [])
+                if entity_detail_question
+                else agent_data.get("executive_brief", (None, []))
+            ),
+            investment_pipeline=(
+                []
+                if entity_detail_question
+                else agent_data.get("investment_pipeline", [])
+            ),
+            project_performance=(
+                []
+                if entity_detail_question
+                else agent_data.get("project_performance", [])
+            ),
+            metric_values=(
+                [] if entity_detail_question else agent_data.get("metric_values", [])
+            ),
+            profiles=(
+                None if entity_detail_question else agent_data.get("profiles")
+            ),
+            surveys=(
+                None if entity_detail_question else agent_data.get("surveys")
+            ),
+            analytics=(
+                [] if entity_detail_question else agent_data.get("analytics", [])
+            ),
         )
         if document_scoped and not chunks:
             answer = (
@@ -1887,11 +1935,15 @@ class EnterpriseChatService:
             )
             return response
 
-        deterministic_answer = self._deterministic_analytics_answer(
-            selected_agent,
-            clean_question,
-            language,
-            facts,
+        deterministic_answer = (
+            None
+            if entity_detail_question
+            else self._deterministic_analytics_answer(
+                selected_agent,
+                clean_question,
+                language,
+                facts,
+            )
         )
         if deterministic_answer is not None:
             response = await self._cache_response(
@@ -2680,6 +2732,56 @@ class EnterpriseChatService:
         )[:8]
 
     @staticmethod
+    def _is_entity_detail_question(question: str) -> bool:
+        normalized = " ".join(question.casefold().split())
+        detail_patterns = (
+            r"\bchi tiết\b",
+            r"\bthông tin chi tiết\b",
+            r"\bhồ sơ\b",
+            r"\bgiới thiệu\b",
+            r"\bmô tả\b",
+            r"\bdetails?\b",
+            r"\bdetailed\b",
+            r"\bprofile\b",
+            r"\boverview\b",
+            r"\btell me about\b",
+            r"\binformation about\b",
+            r"\bshow me\b",
+        )
+        return any(re.search(pattern, normalized) for pattern in detail_patterns)
+
+    @staticmethod
+    def _primary_record_groups(
+        resources: Sequence[str],
+        record_groups: Sequence[Sequence[dict[str, Any]]],
+        entity_resolution: EntityResolutionResult,
+    ) -> list[tuple[str, list[dict[str, Any]]]]:
+        primary = entity_resolution.primary_entity
+        if primary is None:
+            return []
+        matches = [
+            row
+            for resource, records in zip(resources, record_groups)
+            if resource == primary.resource
+            for row in records
+            if str(row.get("id") or row.get("code") or "") == primary.record_id
+            or (
+                primary.code is not None
+                and any(
+                    str(row.get(field) or "") == primary.code
+                    for field in (
+                        "project_code",
+                        "unit_code",
+                        "opportunity_code",
+                        "legal_entity_code",
+                        "metric_code",
+                    )
+                )
+            )
+        ]
+        return [(primary.resource, matches)] if matches else []
+
+    @staticmethod
     def _retrieval_query(question: str) -> str:
         without_output_language = re.sub(
             r"\b(?:(?:in|on|into|using)\s+)?(?:vietnamese|english)\b"
@@ -2753,6 +2855,37 @@ class EnterpriseChatService:
             or ", ".join(identity.roles)
             or "authorized executive"
         )
+        detail_instruction = ""
+        if (
+            entity_resolution
+            and entity_resolution.primary_entity
+            and EnterpriseChatService._is_entity_detail_question(question)
+        ):
+            primary = entity_resolution.primary_entity
+            detail_instruction = f"""
+### Entity detail mode
+The user is asking for details about one resolved entity:
+- resource: {primary.resource}
+- record_id: {primary.record_id}
+- code: {primary.code or "not available"}
+- title: {primary.title}
+- location: {primary.location or "not available"}
+
+Return a focused profile for this entity, not a portfolio summary and not a
+comparison, unless the question explicitly asks for one. Use this structure:
+1. A short identification and current-status paragraph.
+2. Key operational facts available in the Internal Facts, grouped into concise
+   bullets or a small table.
+3. Important dates, approval/verification state, ownership, and evidence-quality
+   caveats when available.
+4. Linked project, unit, opportunity, source, or business relationship only when
+   the relationship is explicitly supported.
+5. A final "Missing or needs verification" line for fields the record does not
+   establish.
+
+Do not repeat every field verbatim. Do not include unrelated records. Preserve
+units, currencies, codes, and dates exactly as provided.
+"""
         return f"""
 Authenticated executive role: {authenticated_role}
 Requested language: {target_language}
@@ -2774,6 +2907,7 @@ Selected specialist agent: {agent_type}
 ### Executive question
 {question}
 
+{detail_instruction}
 Use concise Markdown. Answer from the Internal Facts only. Cite every factual
 claim with the relevant [E#] reference. If no relevant fact exists, say so and
 identify the data needed. Lead directly with the substantive answer and do not

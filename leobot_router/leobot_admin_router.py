@@ -72,12 +72,13 @@ def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
         "default-src 'self'; "
         "base-uri 'self'; "
         "connect-src 'self' https://cdn.jsdelivr.net; "
+        "worker-src 'self' blob:; "
         "frame-src 'self' https://www.google.com https://maps.google.com; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "img-src 'self' data: https:; "
-        "font-src 'self' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net; "
+        "font-src 'self' data: https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
         "script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net"
     ).format(nonce=nonce)
     return templates.TemplateResponse(

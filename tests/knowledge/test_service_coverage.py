@@ -1169,6 +1169,62 @@ def test_low_level_chat_helpers_and_evidence_rendering():
         "{}",
     ).count(";") == 4
 
+    assert EnterpriseChatService._is_entity_detail_question(
+        "Cho tôi xem chi tiết hồ sơ dự án River Park"
+    )
+    assert EnterpriseChatService._is_entity_detail_question(
+        "Show details for opportunity LAND-BC-2026-001"
+    )
+    assert not EnterpriseChatService._is_entity_detail_question(
+        "Compare project conversion rates by region"
+    )
+
+
+def test_entity_detail_mode_prompts_for_focused_record_profile(identity):
+    entity_id = str(uuid4())
+    resolution = EntityResolutionResult(
+        original_question="chi tiết dự án",
+        optimized_question="chi tiết dự án ENTERPRISE River Park",
+        primary_entity=ResolvedEntity(
+            resource="projects",
+            record_id=entity_id,
+            code="HCM_TP_RIVER_01",
+            title="ENTERPRISE River Park",
+            location="Bình Chánh, TP. Hồ Chí Minh",
+            confidence=0.98,
+        ),
+        record_groups={
+            "projects": [{
+                "id": entity_id,
+                "project_code": "HCM_TP_RIVER_01",
+                "name": "ENTERPRISE River Park",
+            }]
+        },
+    )
+
+    prompt = EnterpriseChatService._build_prompt(
+        identity,
+        "Cho tôi xem thông tin chi tiết dự án River Park",
+        "vi",
+        "projects_inventory",
+        [],
+        "CEO / Executive",
+        resolution,
+    )
+    selected = EnterpriseChatService._primary_record_groups(
+        ["projects", "units"],
+        [[resolution.record_groups["projects"][0]], [{
+            "id": str(uuid4()),
+            "unit_code": "A-1205",
+        }]],
+        resolution,
+    )
+
+    assert "### Entity detail mode" in prompt
+    assert "focused profile for this entity" in prompt
+    assert "Do not include unrelated records" in prompt
+    assert selected == [("projects", resolution.record_groups["projects"])]
+
 
 @pytest.mark.asyncio
 async def test_record_not_found_and_knowledge_source_crud_branches(

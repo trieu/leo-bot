@@ -561,7 +561,8 @@
       {{#each evidence}}
         <li class="enterprise-evidence-item card border-0">
           <div class="card-body p-2 d-flex align-items-start gap-2">
-            <span class="enterprise-evidence-reference">{{reference}}</span>
+            <span id="{{targetId}}" class="enterprise-evidence-reference"
+              tabindex="-1">{{reference}}</span>
             <div class="min-w-0 flex-grow-1">
               <strong>{{title}}</strong>
               <span class="enterprise-evidence-source badge text-bg-light border">{{source}}</span>
