@@ -1815,7 +1815,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "knowledgeSourceAnalytics" in dashboard_js
     assert "overview-module-card {{variantClass}}" in dashboard_templates
     assert "performance-project-select" in dashboard_js
+    assert "chart-utils.js" in response.text
+    assert "chartjs-chart-funnel@4.2.5" in response.text
+    assert "renderSalesFunnel" in dashboard_js
+    assert "data-sales-funnel-chart" in dashboard_templates
+    assert dashboard_templates.index("data-sales-funnel-chart") < (
+        dashboard_templates.index("performance-metric-grid")
+    )
+    assert dashboard_templates.count("data-sales-funnel-chart") == 1
+    chart_utils_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/chart-utils.js"
+    ).read_text()
+    assert 'type: "funnel"' in chart_utils_js
+    assert "ChartDataLabels" in chart_utils_js
     assert "performanceProjectId" in dashboard_js
+    assert ".slice(0, 10)" in dashboard_js
+    assert 'data-performance-action="{{action}}"' in dashboard_templates
+    assert 'aria-label="{{buttonLabel}}: {{text}}"' in dashboard_templates
+    assert "showView(action, {quickFilters})" in dashboard_js
+    assert "performanceActionContracted" in dashboard_js
+    assert "performanceActionOpportunities" in dashboard_js
     assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
     assert (
@@ -1840,6 +1860,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     dashboard_css = (
         Path(__file__).parents[2] / "resources/css/dashboard.css"
     ).read_text()
+    assert "performance-action-list" in dashboard_css
+    assert "align-items: stretch;" in dashboard_css
     assert "body.enterprise-chat-active .hero {\n  display: none;" in dashboard_css
     assert "height: calc(100dvh - 100px);" in dashboard_css
     assert "min-height: calc(100dvh - 68px);" in dashboard_css
@@ -1924,6 +1946,17 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "Handlebars.compile" not in dashboard_js
     assert "/resources/js/admin/templates.precompiled.js" in response.text
     assert 'render("overview-stats"' in dashboard_js
+    assert "|| valueTexts[state.language]?.[key]" in dashboard_js
+    i18n_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/i18n.js"
+    ).read_text()
+    assert "|| this.valueTexts[language]?.[key]" in i18n_js
+    i18n_vi = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/i18n-texts-vi.js"
+    ).read_text()
+    assert '"units": "căn"' in i18n_vi
     assert re.search(r"`\s*<", dashboard_js) is None
     assert re.search(r"""["']\s*<\s*[A-Za-z!]""", dashboard_js) is None
     assert "{% raw %}" in dashboard_templates

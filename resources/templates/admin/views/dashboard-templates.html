@@ -1021,6 +1021,32 @@
               </div>
             </div>
           </div>
+          <section class="performance-funnel-section" aria-labelledby="project-sales-funnel-title">
+            <div class="performance-funnel-heading">
+              <h3 id="project-sales-funnel-title" class="h6 mb-0">{{salesFunnelLabel}}</h3>
+              <span class="performance-funnel-total">{{funnelTotal}}</span>
+            </div>
+            <div class="performance-funnel-chart" data-sales-funnel-chart
+              data-funnel-total="{{funnelTotalValue}}" data-funnel-unit="{{funnelUnit}}">
+              <div class="performance-funnel-visual">
+                <canvas id="project-sales-funnel-chart" role="img" aria-label="{{funnelChartAria}}"></canvas>
+              </div>
+              <div class="performance-funnel-status-grid">
+                {{#each funnel}}
+                  <div class="performance-funnel-status" data-funnel-stage
+                    data-funnel-label="{{label}}" data-funnel-value="{{value}}" data-funnel-color="{{color}}">
+                    <span class="performance-funnel-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+                    <div><span>{{label}}</span><strong>{{count}}</strong></div>
+                    <small>{{percentage}}%</small>
+                  </div>
+                {{/each}}
+              </div>
+            </div>
+            <div class="performance-funnel-footer">
+              <span>{{classifiedLabel}}</span>
+              <strong>{{classifiedUnits}}</strong>
+            </div>
+          </section>
           <div class="performance-metric-grid">
             {{#each metrics}}
               <article class="performance-metric-card performance-{{tone}}">
@@ -1048,19 +1074,22 @@
             <i class="bi bi-lightbulb text-warning fs-4" aria-hidden="true"></i>
           </div>
           <div class="panel-body">
-            {{#each actions}}<div class="performance-action-item"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>{{text}}</span></div>{{else}}<div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>{{noActionsLabel}}</span></div>{{/each}}
-          </div>
-        </section>
-        <section class="panel">
-          <div class="panel-header"><h3 class="h6 mb-0">{{salesFunnelLabel}}</h3></div>
-          <div class="panel-body performance-funnel">
-            {{#each funnel}}
-              <div class="performance-funnel-row">
-                <span class="performance-funnel-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
-                <div><span>{{label}}</span><strong>{{count}}</strong></div><small>{{percentage}}%</small>
-                {{#unless last}}<i class="bi bi-chevron-down performance-funnel-chevron" aria-hidden="true"></i>{{/unless}}
-              </div>
-            {{/each}}
+            <div class="performance-action-list">
+              {{#each actions}}
+                <div class="performance-action-item">
+                  <i class="bi {{icon}}" aria-hidden="true"></i>
+                  <span>{{text}}</span>
+                  <button class="btn btn-sm performance-action-button" type="button"
+                    data-performance-action="{{action}}" data-performance-status="{{status}}"
+                    data-performance-project="{{../projectId}}" aria-label="{{buttonLabel}}: {{text}}"
+                    title="{{buttonLabel}}">
+                    <span>{{buttonLabel}}</span><i class="bi bi-arrow-right-short" aria-hidden="true"></i>
+                  </button>
+                </div>
+              {{else}}
+                <div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>{{noActionsLabel}}</span></div>
+              {{/each}}
+            </div>
           </div>
         </section>
       </aside>

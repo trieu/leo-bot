@@ -83,7 +83,11 @@
       }
 
       function t(key, params = {}) {
-        let text = texts[state.language]?.[key] || texts.en[key] || key;
+        let text = texts[state.language]?.[key]
+          || texts.en[key]
+          || valueTexts[state.language]?.[key]
+          || valueTexts.en[key]
+          || key;
         Object.entries(params).forEach(([name, value]) => {
           text = text.replace(`{${name}}`, String(value));
         });
@@ -4038,22 +4042,105 @@
         const qualityIssueCount = selected.metrics.filter(
           metric => !["fresh", "final"].includes(metric.quality_status || metric.data_status)
         ).length;
-        const actions = [
+        const actionCandidates = [
           selectedStats.available > 0 && selectedStats.sellThrough < 25
-            ? t("performanceActionAvailability", {
-                count: compactNumber(selectedStats.available)
-              })
+            ? {
+                text: t("performanceActionAvailability", {
+                  count: compactNumber(selectedStats.available)
+                }),
+                action: "units",
+                status: "available",
+                buttonLabel: t("actionReviewUnits"),
+                icon: "bi-megaphone",
+              }
             : null,
           selectedStats.hold > 0
-            ? t("performanceActionHold", {count: compactNumber(selectedStats.hold)})
+            ? {
+                text: t("performanceActionHold", {
+                  count: compactNumber(selectedStats.hold)
+                }),
+                action: "units",
+                status: "hold",
+                buttonLabel: t("actionReviewUnits"),
+                icon: "bi-pause-circle",
+              }
             : null,
           selectedStats.reserved > 0
-            ? t("performanceActionReserved", {count: compactNumber(selectedStats.reserved)})
+            ? {
+                text: t("performanceActionReserved", {
+                  count: compactNumber(selectedStats.reserved)
+                }),
+                action: "units",
+                status: "reserved",
+                buttonLabel: t("actionFollowUp"),
+                icon: "bi-bookmark-check",
+              }
+            : null,
+          selectedStats.contracted > 0
+            ? {
+                text: t("performanceActionContracted", {
+                  count: compactNumber(selectedStats.contracted)
+                }),
+                action: "units",
+                status: "contracted",
+                buttonLabel: t("actionReviewContracts"),
+                icon: "bi-file-earmark-check",
+              }
+            : null,
+          selectedStats.sold > 0
+            ? {
+                text: t("performanceActionSold", {
+                  count: compactNumber(selectedStats.sold)
+                }),
+                action: "units",
+                status: "sold",
+                buttonLabel: t("actionViewSold"),
+                icon: "bi-key",
+              }
             : null,
           qualityIssueCount > 0
-            ? t("performanceActionQuality", {count: compactNumber(qualityIssueCount)})
+            ? {
+                text: t("performanceActionQuality", {
+                  count: compactNumber(qualityIssueCount)
+                }),
+                action: "metrics",
+                buttonLabel: t("actionOpenKpis"),
+                icon: "bi-clipboard-data",
+              }
             : null,
-        ].filter(Boolean);
+          selectedStats.sellThrough < 50
+            ? {
+                text: t("performanceActionSellThrough", {
+                  rate: formatDecimal(selectedStats.sellThrough, 1)
+                }),
+                action: "project-profiles",
+                buttonLabel: t("actionViewProfiles"),
+                icon: "bi-people",
+              }
+            : null,
+          (selected.customer_profile_count || 0) > 0
+            ? {
+                text: t("performanceActionProfiles", {
+                  count: compactNumber(selected.customer_profile_count)
+                }),
+                action: "project-profiles",
+                buttonLabel: t("actionViewProfiles"),
+                icon: "bi-person-lines-fill",
+              }
+            : null,
+          {
+            text: t("performanceActionProject"),
+            action: "projects",
+            buttonLabel: t("actionOpenRecords"),
+            icon: "bi-buildings",
+          },
+          {
+            text: t("performanceActionOpportunities"),
+            action: "opportunities",
+            buttonLabel: t("actionOpen"),
+            icon: "bi-bullseye",
+          },
+        ].filter(Boolean).slice(0, 10);
         return render("project-performance", {
           summary: [
             ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
@@ -4122,21 +4209,37 @@
           }),
           salesFocusLabel: t("salesFocus"),
           priorityActionsLabel: t("priorityActions"),
-          actions: actions.map(text => ({text})),
+          actions: actionCandidates,
           noActionsLabel: t("performanceNoActions"),
           salesFunnelLabel: t("projectSalesFunnel"),
+          funnelTotal: `${compactNumber(selectedStats.total)} ${t("units")}`,
+          funnelTotalValue: selectedStats.total,
+          funnelUnit: t("units"),
+          funnelChartAria: `${selected.name}: ${t("projectSalesFunnel")}`,
+          classifiedLabel: t("classifiedUnitsLabel"),
+          classifiedUnits: t("classifiedUnits", {
+            classified: compactNumber(
+              selectedStats.available
+              + selectedStats.reserved
+              + selectedStats.contracted
+              + selectedStats.sold
+            ),
+            total: compactNumber(selectedStats.total),
+            units: t("units"),
+          }),
           funnel: [
-            ["available", selectedStats.available, "bi-house-door"],
-            ["reserved", selectedStats.reserved, "bi-bookmark-check"],
-            ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
-            ["sold", selectedStats.sold, "bi-key"],
-          ].map(([status,count,icon],index) => ({
+            ["available", selectedStats.available, "bi-house-door", "#3478e5"],
+            ["reserved", selectedStats.reserved, "bi-bookmark-check", "#7185e8"],
+            ["contracted", selectedStats.contracted, "bi-file-earmark-check", "#9675e8"],
+            ["sold", selectedStats.sold, "bi-key", "#12a995"],
+          ].map(([status,count,icon,color]) => ({
             status,
             icon,
+            color,
             label: t(status),
+            value: count,
             count: compactNumber(count),
             percentage: selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0",
-            last: index === 3,
           })),
           rankingLabel: t("portfolioSalesRanking"),
           rankingHint: t("portfolioSalesRankingHint"),
@@ -4166,6 +4269,7 @@
       }
 
       function bindProjectPerformanceActions() {
+        window.LeoChartUtils?.renderSalesFunnel($("executive-content"));
         LeoAdminDom.all("[data-ring-progress]", $("executive-content")).forEach(element => {
           element.style.setProperty("--sell-through", `${element.dataset.ringProgress}%`);
         });
@@ -4185,6 +4289,19 @@
           button.addEventListener("click", () => {
             state.performanceProjectId = button.dataset.performanceProjectProfiles;
             openProjectProfiles(button.dataset.performanceProjectProfiles);
+          });
+        });
+        LeoAdminDom.all("[data-performance-action]").forEach(button => {
+          button.addEventListener("click", () => {
+            const action = button.dataset.performanceAction;
+            if (action === "project-profiles") {
+              openProjectProfiles(button.dataset.performanceProject);
+              return;
+            }
+            const quickFilters = button.dataset.performanceStatus
+              ? {inventory_status: button.dataset.performanceStatus}
+              : {};
+            showView(action, {quickFilters});
           });
         });
       }
@@ -4353,7 +4470,7 @@
         const accessAllowed = canAccessView(state.view);
         state.page = 1;
         state.filters = {};
-        state.quickFilters = {};
+        state.quickFilters = {...(options.quickFilters || {})};
         LeoAdminDom.all("[data-view]").forEach(button => {
           const active = button.dataset.view === state.view;
           button.classList.toggle("active", active);
