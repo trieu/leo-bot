@@ -58,6 +58,11 @@ def configure_session(monkeypatch, user):
             "token": {},
         } if session_id == "valid-session" else None,
     )
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda _tenant_id, _provider, _subject: None,
+    )
 
 
 def test_admin_principal_requires_role_tenant_and_subject(monkeypatch):
@@ -118,6 +123,117 @@ def test_admin_principal_rejects_missing_or_expired_session(monkeypatch):
 
     assert missing.value.status_code == 401
     assert expired.value.status_code == 401
+
+
+def test_local_principal_refreshes_database_role_permissions(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "local:7",
+        "auth_provider": "local",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+        "dashboard_permissions": {
+            "enterprise-chat": {"view": True, "manage": False},
+        },
+    })
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_local_authorization",
+        lambda tenant_id, user_id: {
+            "id": user_id,
+            "tenant_id": tenant_id,
+            "display_name": "Updated Sales User",
+            "email": "sales@example.test",
+            "username": "sales",
+            "role": "Finance",
+            "permissions": normalize_executive_permissions("Finance", None),
+        },
+    )
+
+    principal = admin.require_authenticated_admin(
+        sid="valid-session", authorization=None
+    )
+
+    assert principal["roles"] == ["Finance", "leo-admin"]
+    assert principal["permissions"]["metrics"]["manage"] is True
+    assert principal["user"]["name"] == "Updated Sales User"
+
+
+def test_local_principal_rejects_deactivated_account(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "local:7",
+        "auth_provider": "local",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_local_authorization",
+        lambda _tenant_id, _user_id: None,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        admin.require_authenticated_admin(
+            sid="valid-session", authorization=None
+        )
+
+    assert exc_info.value.status_code == 403
+
+
+def test_sso_principal_uses_database_authorization_when_user_is_provisioned(
+    monkeypatch,
+):
+    configure_session(monkeypatch, {
+        "sub": "keycloak-sales-123",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda tenant_id, provider, subject: {
+            "id": 42,
+            "tenant_id": tenant_id,
+            "display_name": "Database Finance User",
+            "email": "finance@example.test",
+            "username": "finance-user",
+            "role": "Finance",
+            "permissions": normalize_executive_permissions("Finance", None),
+            "disabled": False,
+        },
+    )
+
+    principal = admin.require_authenticated_admin(
+        sid="valid-session", authorization=None
+    )
+
+    assert principal["roles"] == ["Finance", "leo-admin"]
+    assert principal["permissions"]["metrics"]["manage"] is True
+    assert principal["user"]["name"] == "Database Finance User"
+
+
+def test_sso_principal_rejects_disabled_provisioned_user(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "keycloak-sales-123",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda _tenant_id, _provider, _subject: {
+            "id": 42,
+            "disabled": True,
+        },
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        admin.require_authenticated_admin(
+            sid="valid-session", authorization=None
+        )
+
+    assert exc_info.value.status_code == 403
 
 
 def test_dashboard_executive_roles_are_normalized():

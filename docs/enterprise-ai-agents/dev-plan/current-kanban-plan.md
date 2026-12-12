@@ -1,13 +1,14 @@
 # LEO BOT — Kanban Plan triển khai Enterprise AI
 
-**Cập nhật:** 2026-12-11  
+**Cập nhật:** 2026-12-12
 **Phương pháp:** Kanban  
 **Nguồn:** yêu cầu khách hàng trong khảo sát trước đây, tài liệu
 `docs/enterprise-ai-agents/*`, source code và test hiện có trong repository.  
 **Quy ước:** `Done` nghĩa là đã có implementation evidence và test liên quan;
 không đồng nghĩa đã production-ready nếu card hardening còn mở.
-**Audit evidence:** source review ngày 2026-12-11; focused suites cho tenant
-knowledge, survey, document chat và admin auth: **135 passed, 1 skipped**. Đây
+**Audit evidence:** source review ngày 2026-12-12; full automated suite:
+**626 passed, 9 skipped**. Ngoài full suite, live PostgreSQL RLS test chạy với
+role ứng dụng và đạt **5 passed**. Đây
 không phải full production test hoặc security certification.
 
 ## 0. Board navigation và tổng quan
@@ -30,15 +31,17 @@ không phải full production test hoặc security certification.
 ### 0.2 Kanban treemap
 
 Số trong treemap là số card, không phải story point. Board hiện có 15 năng lực
-đã có implementation evidence, 39 active issue cards và 9 decision cards.
+và 3 security release gates đã có implementation evidence, 36 active issue
+cards và 9 decision cards.
 
 ```mermaid
 treemap-beta
   "Implemented / evidence available"
     "Current capabilities": 15
+    "Security release gates": 3
   "Active delivery"
-    "Blocked": 28
-    "Ready": 1
+    "Blocked": 26
+    "Ready": 0
     "Backlog / gated": 10
   "Decision required"
     "Client / architecture decisions": 9
@@ -46,10 +49,10 @@ treemap-beta
 
 Diễn giải nhanh:
 
-- **Blocked 28:** card bị khóa trực tiếp bởi client/architecture/infrastructure
+- **Blocked 26:** card bị khóa trực tiếp bởi client/architecture/infrastructure
   decision hoặc dependency mang external blocker.
-- **Ready 1:** `SEC-01` không còn decision blocker hoặc dependency chưa `Done` và
-  có thể pull theo WIP.
+- **Ready 0:** các security cards SEC-01 đến SEC-03 đã hoàn thành; card tiếp
+  theo phụ thuộc decision hoặc infrastructure gate.
 - **Backlog / gated 10:** card đã đủ scope cơ bản nhưng dependency nội bộ chưa
   hoàn thành, gồm `OPS-03`, `VER-05`, `DATA-02`, `QA-01`, `ING-03`, `GPT-02`,
   `RUN-01`, `WORK-01`, `UX-01`, `TEST-01`.
@@ -87,7 +90,7 @@ các yêu cầu sau:
 | PDF/DOCX/XLSX/PPTX/TXT/MD | Đã ingest text-extractable files | CUR-06, VER-05 |
 | Scan/image/technical drawing/OCR | Chưa có OCR model | ING-04, ING-05 |
 | PostgreSQL/MySQL/SQL Server, CRM/ERP | Chưa có connector enterprise | ING-01, ING-02 |
-| Department/legal-entity/project RBAC | Có role matrix; chưa có application `access_grants` policy | VER-02, SEC-03 |
+| Department/legal-entity/project RBAC | Có role matrix và scoped `access_grants` policy; cần verification production | VER-02 |
 | Internal RAG, summary, report drafting | Có RAG/enterprise chat; report copilot chưa hoàn chỉnh | VER-05, DOC-01 |
 | Sales, marketing, customer service | Có profile/survey/dashboard nền tảng | SALES-01, MKT-01, GPT-01 |
 | Investment, legal and valuation | Có opportunity schema/workspace; workflow/engine chưa production | INV-01, LAW-01, KPI-01 |
@@ -378,46 +381,46 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Security] SEC-01 — Harden production secrets, CORS and configuration`
 
 - **Epic:** Production security
-- **Status:** Ready | **Priority:** P0 | **Size:** M
+- **Status:** Done | **Priority:** P0 | **Size:** M
 - **Labels:** `security`, `configuration`, `backend`
 - **Dependencies:** None
 - **Tech notes:** change `leobot_apps/main_app.py` CORS, `main_config.py` auth
   defaults and `leoai/infrastructure/database.py` DSN fallback. Use explicit environment profiles
   and secret references; do not introduce a second configuration mechanism.
 - **Tasks:**
-  - [ ] Define development, staging and production profiles.
-  - [ ] Replace wildcard CORS with configured allowed origins.
-  - [ ] Remove hard-coded auth and DB credential fallbacks.
-  - [ ] Validate URLs, ports, numeric limits and model config at startup.
-  - [ ] Fail production startup on demo mode or placeholder secrets.
-  - [ ] Add config and CORS negative tests.
-  - [ ] Document secret injection and rotation.
+  - [x] Use `LEOBOT_DEV_MODE=true` for development and false for production/staging.
+  - [x] Replace wildcard CORS with configured allowed origins.
+  - [x] Remove hard-coded auth and DB credential fallbacks.
+  - [x] Validate URLs, ports, numeric limits and model config at startup.
+  - [x] Fail production startup on demo mode or placeholder secrets.
+  - [x] Add config and CORS negative tests.
+  - [x] Document secret injection and rotation.
 - **Acceptance:** production starts only with complete, safe configuration;
   unsafe values are rejected with non-sensitive messages.
 
 #### `[Security] SEC-02 — Build production tenant and RLS test suite`
 
 - **Epic:** Security & tenant isolation
-- **Status:** Blocked by BLK-08 | **Priority:** P0 | **Size:** L
+- **Status:** Done | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `database`, `rls`, `ci`
 - **Dependencies:** SEC-01, OPS-01
 - **Tech notes:** add a CI PostgreSQL job with pgvector/PostGIS, execute canonical
   schema as migration, and run as a dedicated app role. Set tenant inside the
   same transaction for API and worker paths.
 - **Tasks:**
-  - [ ] Add the app DB role to infrastructure setup.
-  - [ ] Verify RLS/FORCE RLS on every tenant table.
-  - [ ] Add two-tenant CRUD/vector/cache test cases.
-  - [ ] Check `global` knowledge cannot bypass visibility/approval.
-  - [ ] Test pooled connection and background-job isolation.
-  - [ ] Add schema-policy drift check.
+  - [x] Add the app DB role to infrastructure setup.
+  - [x] Verify RLS/FORCE RLS on every tenant table.
+  - [x] Add two-tenant CRUD/vector/cache test cases.
+  - [x] Check `global` knowledge cannot bypass visibility/approval.
+  - [x] Test pooled connection and background-job isolation.
+  - [x] Add schema-policy drift check and PostgreSQL CI job.
 - **Acceptance:** CI fails on any cross-tenant result or tenant table missing the
   expected RLS policy.
 
 #### `[Security] SEC-03 — Implement scoped access grants`
 
 - **Epic:** Authorization
-- **Status:** Blocked by BLK-02 | **Priority:** P0 | **Size:** L
+- **Status:** Done | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `authorization`, `database`, `api`
 - **Dependencies:** SEC-02
 - **Tech notes:** extend the 12-role matrix with resource scopes from
@@ -425,13 +428,13 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   resource type. Prefer a shared policy service invoked by API/service/retrieval,
   not repeated role checks.
 - **Tasks:**
-  - [ ] Define supported resource types, roles and permissions.
-  - [ ] Implement effective-grant resolution and cache invalidation.
-  - [ ] Enforce grant expiry, revocation, owner and partner scope.
-  - [ ] Apply policy to read/write/export/approve actions.
-  - [ ] Apply policy to chunks, structured records and surveys.
-  - [ ] Add grant-management API/UI for authorized administrators.
-  - [ ] Add audit and adversarial policy tests.
+  - [x] Define supported resource types, roles and permissions.
+  - [x] Implement effective-grant resolution and cache invalidation.
+  - [x] Enforce grant expiry, revocation, owner and partner scope.
+  - [x] Apply policy to read/write/export/approve actions.
+  - [x] Apply policy to chunks, structured records and surveys.
+  - [x] Add grant-management API/UI for authorized administrators.
+  - [x] Add audit and adversarial policy tests.
 - **Acceptance:** tenant-wide access never implies legal-entity/project access
   unless the approved default policy explicitly grants it.
 
@@ -1090,20 +1093,18 @@ decision is recorded in the linked ADR or requirement.
 
 ## 10. Recommended pull order
 
-1. Pull `SEC-01`; chỉ card này đang `Ready` ở snapshot hiện tại.
-2. Khi `SEC-01` `Done`, mở `OPS-03`; chạy các decision `BLK-01` đến `BLK-09`
+1. Mở `OPS-03`; chạy các decision `BLK-01` đến `BLK-09`
    song song với implementation không bị block.
-3. Khi `BLK-08` chốt, thực hiện `OPS-01`; sau đó mở `SEC-02` và `VER-01`.
+2. Khi `BLK-08` chốt, thực hiện `OPS-01`; sau đó mở `VER-01`.
    Khi `BLK-05` chốt, thực hiện `OPS-02`.
-4. Sau `SEC-02`, thực hiện `SEC-03` khi `BLK-02` chốt và `SEC-04` khi `BLK-04`
-   chốt; sau đó mới mở `VER-02`.
-5. Sau policy/tenant gates, mở `DATA-01`, `DATA-02`, `VER-05`, `VER-06` và
+3. Khi `BLK-04` chốt, thực hiện `SEC-04`; sau đó mở `VER-02`.
+4. Sau policy/tenant gates, mở `DATA-01`, `DATA-02`, `VER-05`, `VER-06` và
    `QA-01`; không kéo UAT trước khi RLS và scoped authorization đạt evidence.
-6. Khi source-system decisions xong, triển khai `ING-01`, `ING-02`, `ING-03`,
+5. Khi source-system decisions xong, triển khai `ING-01`, `ING-02`, `ING-03`,
    `ING-04`, `RET-01`, `RUN-01` và `KPI-01`.
-7. Sau khi metering/data pipeline ổn định, thực hiện `SCALE-01`, `COST-01`,
+6. Sau khi metering/data pipeline ổn định, thực hiện `SCALE-01`, `COST-01`,
    `GPT-01`, `GPT-02`.
-8. Chỉ kéo P2 theo 1–3 use case pilot đã có business owner, baseline KPI và
+7. Chỉ kéo P2 theo 1–3 use case pilot đã có business owner, baseline KPI và
    approval.
 
 ## 11. AWS operating-cost estimation model

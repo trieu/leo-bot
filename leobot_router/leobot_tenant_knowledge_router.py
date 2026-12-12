@@ -1,9 +1,11 @@
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
 
+from pydantic import BaseModel, Field, field_validator
 from fastapi import (
     APIRouter,
     Depends,
@@ -50,8 +52,12 @@ from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgePermissionError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
+)
+from leoai.enterprise.authorization import (
+    ScopedAccessPolicy,
 )
 from leoai.enterprise.service import EnterpriseChatService, TenantKnowledgeService
 from leoai.knowledge.documents import MAX_KNOWLEDGE_UPLOAD_BYTES
@@ -66,6 +72,7 @@ from leoai.knowledge.ingestion.events import (
 from leobot_router.leobot_admin_router import (
     _active_executive_permissions,
     require_authenticated_admin,
+    require_user_admin,
 )
 
 
@@ -140,11 +147,174 @@ def _require_source_approval_access(identity: TenantIdentity) -> None:
         )
 
 
+class AccessGrantCreateRequest(BaseModel):
+    principal_type: Literal["user", "role"] = "user"
+    principal_subject: str | None = Field(default=None, max_length=255)
+    resource_type: str = Field(min_length=1, max_length=50)
+    resource_id: UUID | None = None
+    resource_key: str | None = Field(default=None, max_length=255)
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    project_id: UUID | None = None
+    role: ExecutiveRole
+    permissions: list[str] = Field(min_length=1, max_length=10)
+    valid_until: datetime | None = None
+
+    @field_validator("principal_subject")
+    @classmethod
+    def clean_principal_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value cannot be blank.")
+        return cleaned
+
+    @field_validator("role")
+    @classmethod
+    def normalize_grant_role(cls, value: str) -> ExecutiveRole:
+        normalized = normalize_executive_role(value)
+        if normalized is None:
+            raise ValueError("Unknown executive role.")
+        return normalized
+
+    @field_validator("valid_until")
+    @classmethod
+    def future_expiry(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value <= datetime.now(timezone.utc):
+            raise ValueError("valid_until must be in the future.")
+        return value
+
+
+def _require_grant_admin(principal: dict) -> dict:
+    if principal.get("active_dashboard_role") not in {
+        "Super Admin",
+        "CEO / Executive",
+    }:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Super Admin and CEO / Executive can manage grants.",
+        )
+    return principal
+
+
+@router.get("/access-grants")
+async def list_access_grants(
+    principal_subject: str | None = Query(default=None, max_length=255),
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        return await service.list_access_grants(
+            principal["tenant_id"], principal_subject
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/access-grants", status_code=201)
+async def create_access_grant(
+    payload: AccessGrantCreateRequest,
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        resource_type, permissions = ScopedAccessPolicy.validate_grant(
+            payload.resource_type, payload.permissions
+        )
+        if payload.principal_type == "role":
+            principal_subject = f"role:{payload.role}"
+        elif not payload.principal_subject:
+            raise HTTPException(
+                status_code=422,
+                detail="principal_subject is required for a user grant.",
+            )
+        elif payload.principal_subject.startswith("role:"):
+            raise HTTPException(
+                status_code=422,
+                detail="User grants cannot use a role-group principal.",
+            )
+        else:
+            principal_subject = payload.principal_subject
+        row = await service.create_access_grant(
+            principal["tenant_id"],
+            actor_subject=principal["subject"],
+            principal_type=payload.principal_type,
+            principal_subject=principal_subject,
+            resource_type=resource_type,
+            resource_id=payload.resource_id,
+            resource_key=payload.resource_key,
+            legal_entity_code=payload.legal_entity_code,
+            project_id=payload.project_id,
+            role=payload.role,
+            permissions=permissions,
+            valid_until=payload.valid_until,
+        )
+        service.access_policy.invalidate(
+            principal["tenant_id"], principal_subject
+        )
+        try:
+            await enterprise_chat_service.invalidate_tenant(
+                principal["tenant_id"]
+            )
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after grant creation."
+            )
+        return row
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.delete("/access-grants/{grant_id}", status_code=204)
+async def revoke_access_grant(
+    grant_id: UUID,
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        grant = next(
+            (
+                item
+                for item in await service.list_access_grants(
+                    principal["tenant_id"]
+                )
+                if item["id"] == grant_id
+            ),
+            None,
+        )
+        if grant is None:
+            raise HTTPException(status_code=404, detail="Grant not found.")
+        revoked = await service.revoke_access_grant(
+            principal["tenant_id"], grant_id, principal["subject"]
+        )
+        if not revoked:
+            raise HTTPException(status_code=409, detail="Grant is already revoked.")
+        service.access_policy.invalidate(
+            principal["tenant_id"], str(grant["principal_subject"])
+        )
+        try:
+            await enterprise_chat_service.invalidate_tenant(
+                principal["tenant_id"]
+            )
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after grant revocation."
+            )
+    except HTTPException:
+        raise
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
 def _error(exc: TenantKnowledgeError) -> HTTPException:
     if isinstance(exc, TenantKnowledgeNotFoundError):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, TenantKnowledgeConflictError):
         return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, TenantKnowledgePermissionError):
+        return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantKnowledgeValidationError):
         return HTTPException(status_code=422, detail=str(exc))
     if isinstance(exc, TenantKnowledgeUnavailableError):

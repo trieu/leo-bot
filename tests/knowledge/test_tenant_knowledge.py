@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
 from leoai.enterprise.models import (
     CustomerProfileCreateRequest,
+    ExecutiveQuestionPreferences,
     GovernanceAction,
     GovernanceTransitionRequest,
     TenantIdentity,
@@ -620,6 +621,7 @@ async def test_executive_question_with_selected_sources_still_runs_analytics():
     assert captured["source_ids"] == [str(source_id)]
     assert captured["analytics_entity"] == "customer_profile"
     assert captured["cache_payload"]["question_id"] == "profile-mix"
+    assert captured["cache_payload"]["subject"] == "admin@example.test"
     assert "**Customers:** 3" in result.answer
     assert "**Total:** 10" in result.answer
     assert any(
@@ -882,6 +884,100 @@ async def test_executive_questions_cover_all_domains_in_role_order():
         if group["domain"] == "business_kpis"
     )
     assert kpi["questions"][0]["use_count"] == 3
+    assert kpi["permission"] == {
+        "view": "metrics",
+        "granted": True,
+        "scope": "tenant",
+        "resources": ["metrics"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_executive_question_id_must_match_permitted_agent_domain():
+    repository = SimpleNamespace()
+
+    class Cache:
+        async def get(self, *_args):
+            return None
+
+    service = EnterpriseChatService(repository=repository, cache=Cache())
+
+    with pytest.raises(TenantKnowledgeValidationError, match="specialist agent"):
+        await service.answer(
+            tenant_identity(),
+            "Show the KPI scorecard.",
+            "en",
+            "projects_inventory",
+            "CEO",
+            (),
+            "kpi-scorecard",
+        )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="not available"):
+        await service.answer(
+            tenant_identity(),
+            "Show hidden question.",
+            "en",
+            "projects_inventory",
+            "CEO",
+            (),
+            "unknown-question",
+        )
+
+
+@pytest.mark.asyncio
+async def test_question_preferences_reject_domains_not_in_effective_permissions():
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions(
+            "Sales",
+            {"metrics": {"view": False, "manage": False}},
+        ),
+    )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="permissions"):
+        await EnterpriseChatService().save_question_preferences(
+            identity,
+            "Sales",
+            ExecutiveQuestionPreferences(
+                pinned_ids=["kpi-scorecard"],
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_question_catalog_uses_custom_effective_permissions():
+    class Cache:
+        async def get_preferences(self, *_args):
+            return {}
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions(
+            "Sales",
+            {
+                "metrics": {"view": False, "manage": False},
+                "surveys": {"view": True, "manage": False},
+            },
+        ),
+    )
+
+    catalog = await EnterpriseChatService(cache=Cache()).question_catalog(
+        identity, "Sales"
+    )
+    domains = {group["domain"] for group in catalog["domains"]}
+
+    assert "business_kpis" not in domains
+    assert "surveys" in domains
+    assert all(group["permission"]["granted"] for group in catalog["domains"])
+    assert all(
+        group["permission"]["scope"] == "scoped"
+        for group in catalog["domains"]
+    )
 
 
 def test_executive_question_catalog_is_validated_json_package_data():
@@ -1283,6 +1379,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="customer-profile-modal"' in response.text
     assert 'id="customer-profiles-new"' in response.text
     assert 'id="customer-profiles-import"' in response.text
+    assert 'data-view-link="role-permissions"' in response.text
+    assert 'id="role-permissions-view"' in response.text
+    assert 'id="role-groups-list"' in response.text
+    assert 'id="identity-role-select"' in response.text
+    assert 'id="identity-view-capabilities"' in response.text
+    assert 'id="identity-manage-capabilities"' in response.text
     assert 'id="new-record"' in response.text
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text

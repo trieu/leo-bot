@@ -29,6 +29,7 @@ from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgePermissionError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
@@ -84,6 +85,8 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, TenantKnowledgeConflictError):
         return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, TenantKnowledgePermissionError):
+        return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantKnowledgeValidationError):
         return HTTPException(status_code=422, detail=str(exc))
     if isinstance(exc, TenantKnowledgeUnavailableError):

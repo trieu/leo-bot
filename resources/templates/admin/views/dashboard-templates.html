@@ -28,6 +28,79 @@
   {{/each}}
 </template>
 
+<template id="dashboard-template-access-grant-rows">
+  {{#each grants}}
+    <tr>
+      <td>
+        <span class="role-grant-principal">
+          <span class="role-grant-principal-icon {{principalTone}}" aria-hidden="true">
+            <i class="bi {{principalIcon}}"></i>
+          </span>
+          <span><strong>{{principal}}</strong><small>{{principalHint}}</small></span>
+        </span>
+      </td>
+      <td><span class="role-grant-scope">{{scope}}</span></td>
+      <td><span class="role-grant-permissions">{{permissions}}</span></td>
+      <td>{{expiry}}</td>
+      <td class="text-end">
+        {{#unless revoked}}
+          <button class="btn btn-sm btn-outline-danger" type="button"
+            data-revoke-grant="{{id}}">Revoke</button>
+        {{/unless}}
+      </td>
+    </tr>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-role-group-card">
+  {{#each groups}}
+    <button class="role-group-card {{activeClass}}" type="button" role="option"
+      aria-selected="{{active}}" data-role-group="{{role}}">
+      <span class="role-group-icon {{toneClass}}" aria-hidden="true"><i class="bi {{icon}}"></i></span>
+      <span class="min-w-0">
+        <strong>{{role}}</strong>
+        <small>{{description}}</small>
+      </span>
+      <span class="role-group-member-count">{{memberCount}}</span>
+    </button>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-role-permission-rows">
+  {{#each permissions}}
+    <div class="role-permission-row {{#unless view}}is-denied{{/unless}}">
+      <span class="role-permission-module-icon" aria-hidden="true"><i class="bi {{icon}}"></i></span>
+      <span class="role-permission-module">
+        <strong>{{label}}</strong>
+        <small>{{summary}}</small>
+      </span>
+      <span class="role-permission-actions">
+        <span class="role-permission-action {{#if view}}is-granted{{/if}}">
+          <i class="bi {{viewIcon}}" aria-hidden="true"></i>{{viewLabel}}
+        </span>
+        <span class="role-permission-action {{#if manage}}is-granted{{/if}}">
+          <i class="bi {{manageIcon}}" aria-hidden="true"></i>{{manageLabel}}
+        </span>
+      </span>
+    </div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-role-member-chips">
+  {{#each members}}
+    <span class="role-member-chip">
+      <span class="role-member-avatar">{{initials}}</span>
+      <span>
+        <strong>{{displayName}}</strong>
+        <small>{{username}}</small>
+      </span>
+    </span>
+  {{/each}}
+  {{#unless members.length}}
+    <span class="role-members-empty">{{emptyLabel}}</span>
+  {{/unless}}
+</template>
+
 <template id="dashboard-template-permission-rows">
   {{#each permissions}}
     <tr>
@@ -511,8 +584,12 @@
           <span class="enterprise-agent-title-row">
             <strong>{{title}}</strong>
             <span class="enterprise-question-priority">#{{priority}}</span>
+            <span class="enterprise-question-access {{permissionClass}}"
+              title="{{permissionTitle}}">
+              <i class="bi {{permissionIcon}}" aria-hidden="true"></i>{{permissionLabel}}
+            </span>
           </span>
-          <small>{{scope}}</small>
+          <small>{{scope}} · {{questionCountLabel}}</small>
         </span>
         <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
       </summary>

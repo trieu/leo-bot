@@ -952,6 +952,182 @@ CREATE INDEX IF NOT EXISTS idx_system_users_custom_data
 CREATE UNIQUE INDEX IF NOT EXISTS idx_system_users_external_subject
     ON system_users (tenant_id, auth_provider, external_subject)
     WHERE external_subject IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_system_users_tenant_id
+    ON system_users (tenant_id, id);
+
+
+-- Global authorization registry. The legacy numeric role remains on
+-- system_users for compatibility; these tables are the canonical RBAC model.
+CREATE TABLE IF NOT EXISTS enterprise_roles (
+    code              INTEGER PRIMARY KEY,
+    name              VARCHAR(100) NOT NULL UNIQUE,
+    description       TEXT,
+    is_system_role    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_permissions (
+    code              VARCHAR(120) PRIMARY KEY,
+    data_entity       VARCHAR(80) NOT NULL,
+    action            VARCHAR(20) NOT NULL,
+    description       TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (data_entity, action),
+    CHECK (action IN ('view', 'manage', 'approve', 'export'))
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_role_permissions (
+    role_code         INTEGER NOT NULL REFERENCES enterprise_roles (code) ON DELETE CASCADE,
+    permission_code   VARCHAR(120) NOT NULL REFERENCES enterprise_permissions (code) ON DELETE CASCADE,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (role_code, permission_code)
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_user_roles (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    user_id           INTEGER NOT NULL,
+    role_code         INTEGER NOT NULL REFERENCES enterprise_roles (code),
+    is_primary        BOOLEAN NOT NULL DEFAULT TRUE,
+    assigned_by       TEXT,
+    valid_from        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until       TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, user_id, role_code),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, user_id)
+        REFERENCES system_users (tenant_id, id) ON DELETE CASCADE,
+    CHECK (valid_until IS NULL OR valid_until > valid_from),
+    CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_user_permissions (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    user_id           INTEGER NOT NULL,
+    permission_code   VARCHAR(120) NOT NULL REFERENCES enterprise_permissions (code),
+    allowed           BOOLEAN NOT NULL,
+    granted_by        TEXT,
+    valid_from        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until       TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, user_id, permission_code),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, user_id)
+        REFERENCES system_users (tenant_id, id) ON DELETE CASCADE,
+    CHECK (valid_until IS NULL OR valid_until > valid_from),
+    CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
+);
+
+CREATE INDEX IF NOT EXISTS idx_enterprise_user_roles_active
+    ON enterprise_user_roles (tenant_id, user_id, role_code, valid_from)
+    WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_enterprise_user_permissions_active
+    ON enterprise_user_permissions (tenant_id, user_id, permission_code, valid_from)
+    WHERE revoked_at IS NULL;
+
+INSERT INTO enterprise_roles (code, name, description)
+VALUES
+    (1000, 'Super Admin', 'Full platform and security administration'),
+    (900, 'CEO / Executive', 'Executive tenant-wide decision access'),
+    (700, 'Business Director', 'Business leadership and operational access'),
+    (600, 'Sales', 'Sales and customer access'),
+    (550, 'PR, Branding & Marketing', 'Marketing and public content access'),
+    (500, 'HR', 'Human resources and workforce access'),
+    (450, 'IT & Security', 'Infrastructure and security administration'),
+    (400, 'Finance', 'Financial and investment access'),
+    (350, 'Accounting', 'Accounting and reconciliation access'),
+    (300, 'Legal & Compliance', 'Legal review and compliance access'),
+    (250, 'Office Administration', 'Office administration access'),
+    (200, 'Business Partner', 'Scoped partner access')
+ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name,
+                                description = EXCLUDED.description,
+                                is_system_role = TRUE;
+
+INSERT INTO enterprise_permissions (code, data_entity, action, description)
+SELECT
+    entity.data_entity || ':' || permitted_action.action,
+    entity.data_entity,
+    permitted_action.action,
+    'Enterprise ' || permitted_action.action || ' access for ' || entity.data_entity
+FROM (
+    VALUES
+        ('enterprise-chat'), ('work-runs'), ('overview'), ('executive-brief'),
+        ('investment-pipeline'), ('project-performance'), ('legal-entities'),
+        ('projects'), ('units'), ('opportunities'), ('metrics'),
+        ('knowledge-sources'), ('customer-profiles'), ('surveys'),
+        ('audit-events'), ('user-management')
+) AS entity(data_entity)
+CROSS JOIN (
+    VALUES ('view'), ('manage'), ('approve'), ('export')
+) AS permitted_action(action)
+ON CONFLICT (code) DO UPDATE SET
+    data_entity = EXCLUDED.data_entity,
+    action = EXCLUDED.action;
+
+-- Backfill existing legacy users during schema re-application. Fresh installs
+-- populate this again after seeding system_users.
+INSERT INTO enterprise_user_roles (
+    tenant_id, user_id, role_code, is_primary, assigned_by
+)
+SELECT tenant_id, id, role, TRUE, 'schema-migration'
+FROM system_users
+WHERE role IN (1000, 900, 700, 600, 550, 500, 450, 400, 350, 300, 250, 200)
+ON CONFLICT (tenant_id, user_id, role_code) DO UPDATE SET
+    is_primary = TRUE,
+    valid_from = CASE
+        WHEN enterprise_user_roles.revoked_at IS NULL
+            THEN enterprise_user_roles.valid_from
+        ELSE NOW()
+    END,
+    valid_until = NULL,
+    revoked_at = NULL,
+    updated_at = NOW();
+
+WITH role_defaults (role_code, view_entities, manage_entities) AS (
+    VALUES
+        (1000, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[], ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[]),
+        (900, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[], ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[]),
+        (700, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events']::text[], ARRAY['projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys']::text[]),
+        (600, ARRAY['enterprise-chat','work-runs','overview','executive-brief','project-performance','projects','units','metrics','knowledge-sources','customer-profiles','surveys']::text[], ARRAY['projects','units','customer-profiles']::text[]),
+        (550, ARRAY['enterprise-chat','overview','project-performance','projects','metrics','knowledge-sources','customer-profiles','surveys']::text[], ARRAY[]::text[]),
+        (500, ARRAY['enterprise-chat','work-runs','overview','knowledge-sources','surveys','audit-events','user-management']::text[], ARRAY['user-management']::text[]),
+        (450, ARRAY['work-runs','overview','audit-events','user-management']::text[], ARRAY['user-management']::text[]),
+        (400, ARRAY['enterprise-chat','overview','executive-brief','investment-pipeline','project-performance','projects','opportunities','metrics','knowledge-sources','audit-events']::text[], ARRAY['metrics']::text[]),
+        (350, ARRAY['overview','project-performance','projects','units','opportunities','metrics','knowledge-sources','audit-events']::text[], ARRAY[]::text[]),
+        (300, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','knowledge-sources','audit-events']::text[], ARRAY['legal-entities','knowledge-sources']::text[]),
+        (250, ARRAY['overview','projects','units','knowledge-sources','surveys']::text[], ARRAY[]::text[]),
+        (200, ARRAY['enterprise-chat','project-performance','projects','units','opportunities','knowledge-sources','surveys']::text[], ARRAY[]::text[])
+),
+grants AS (
+    SELECT role_code, data_entity, 'view'::text AS action
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(view_entities) AS data_entity
+    UNION ALL
+    SELECT role_code, data_entity, 'manage'::text AS action
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(manage_entities) AS data_entity
+    UNION ALL
+    SELECT role_code, 'knowledge-sources'::text, 'approve'::text
+    FROM role_defaults
+    WHERE role_code IN (1000, 900, 700, 300)
+    UNION ALL
+    SELECT role_code, data_entity, 'export'::text
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(view_entities) AS data_entity
+    WHERE role_code IN (1000, 900, 700, 400, 300)
+)
+INSERT INTO enterprise_role_permissions (role_code, permission_code)
+SELECT grants.role_code, permissions.code
+FROM grants
+JOIN enterprise_permissions AS permissions
+  ON permissions.data_entity = grants.data_entity
+ AND permissions.action = grants.action
+ON CONFLICT DO NOTHING;
 
 
 -- ============================================================================
@@ -1371,9 +1547,11 @@ CREATE INDEX IF NOT EXISTS idx_real_estate_units_code
 CREATE TABLE IF NOT EXISTS access_grants (
     id                    UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id             VARCHAR(50) NOT NULL,
+    principal_type        VARCHAR(20) NOT NULL DEFAULT 'user',
     principal_subject     TEXT NOT NULL,
     resource_type         VARCHAR(50) NOT NULL,
     resource_id           UUID,
+    resource_key          TEXT,
     legal_entity_code VARCHAR(100),
     project_id            UUID,
     role                  VARCHAR(50) NOT NULL,
@@ -1382,6 +1560,7 @@ CREATE TABLE IF NOT EXISTS access_grants (
     valid_until           TIMESTAMPTZ,
     granted_by            TEXT,
     revoked_at            TIMESTAMPTZ,
+    revoked_by            TEXT,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, project_id)
@@ -1392,6 +1571,36 @@ CREATE TABLE IF NOT EXISTS access_grants (
     CHECK (valid_until IS NULL OR valid_until > valid_from),
     CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
 );
+
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS revoked_by TEXT;
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS principal_type VARCHAR(20);
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS resource_key TEXT;
+UPDATE access_grants
+SET principal_type = CASE
+    WHEN principal_subject LIKE 'role:%' THEN 'role'
+    ELSE 'user'
+END
+WHERE principal_type IS NULL;
+ALTER TABLE access_grants
+    ALTER COLUMN principal_type SET DEFAULT 'user',
+    ALTER COLUMN principal_type SET NOT NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'access_grants_principal_type_chk'
+          AND conrelid = 'access_grants'::regclass
+    ) THEN
+        ALTER TABLE access_grants
+            ADD CONSTRAINT access_grants_principal_type_chk
+            CHECK (principal_type IN ('user', 'role'));
+    END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_access_grants_principal
     ON access_grants (
@@ -2206,6 +2415,7 @@ SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
   'system_users','persona_schemas','persona_consents','persona_goals',
   'persona_evidence','persona_states','persona_gap_snapshots','persona_contexts',
   'recommendation_items','recommendation_decisions','recommendation_outcomes',
+  'enterprise_user_roles','enterprise_user_permissions',
   'real_estate_projects','real_estate_units','access_grants','ai_work_runs',
   'investment_opportunities','investment_scenarios','investment_reports',
   'business_metric_definitions','business_metric_values','executive_briefs',

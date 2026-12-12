@@ -35,7 +35,7 @@ from leoai.enterprise.models import (
 # Setup & Config
 # ------------------------------------------------------------------------------
 logger = logging.getLogger("leobot-admin")
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 router = APIRouter()
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
@@ -262,6 +262,43 @@ def require_authenticated_admin(
             or not subject.strip()
         ):
             raise HTTPException(status_code=403, detail="Invalid development principal.")
+        if (
+            user.get("auth_provider") == "local"
+            and subject.startswith("local:")
+        ):
+            raw_user_id = subject.removeprefix("local:")
+            if not raw_user_id.isdigit():
+                raise HTTPException(
+                    status_code=403,
+                    detail="Invalid development principal.",
+                )
+            try:
+                refreshed = dashboard_user_service.refresh_local_authorization(
+                    tenant_id, int(raw_user_id)
+                )
+            except PsycopgError:
+                logger.exception(
+                    "Dashboard authorization refresh database lookup failed."
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="Dashboard authorization is temporarily unavailable.",
+                ) from None
+            if refreshed is None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Dashboard account is inactive or unavailable.",
+                )
+            role = refreshed["role"]
+            roles = {admin_role, role}
+            user = {
+                **user,
+                "name": refreshed["display_name"],
+                "email": refreshed["email"],
+                "preferred_username": refreshed["username"],
+                "realm_access": {"roles": [admin_role, role]},
+                "dashboard_permissions": refreshed["permissions"],
+            }
         return {
             "session_id": session_id,
             "user": user,
@@ -291,12 +328,42 @@ def require_authenticated_admin(
     subject = user.get("sub") or user.get("preferred_username") or user.get("email")
     if not isinstance(subject, str) or not subject.strip():
         raise HTTPException(status_code=403, detail="Authenticated principal has no subject.")
+    roles = set(_user_roles(user))
+    try:
+        refreshed = dashboard_user_service.refresh_external_authorization(
+            principal_tenant,
+            "keycloak",
+            subject.strip(),
+        )
+    except PsycopgError:
+        logger.exception(
+            "SSO authorization refresh database lookup failed."
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Dashboard authorization is temporarily unavailable.",
+        ) from None
+    if refreshed is not None:
+        if refreshed.get("disabled"):
+            raise HTTPException(
+                status_code=403,
+                detail="Dashboard account is inactive or unavailable.",
+            )
+        roles = {admin_role, refreshed["role"]}
+        user = {
+            **user,
+            "name": refreshed["display_name"],
+            "email": refreshed["email"],
+            "preferred_username": refreshed["username"],
+            "realm_access": {"roles": [admin_role, refreshed["role"]]},
+            "dashboard_permissions": refreshed["permissions"],
+        }
     return {
         "session_id": session_id,
         "user": user,
         "subject": subject.strip(),
         "tenant_id": principal_tenant.strip(),
-        "roles": sorted(_user_roles(user)),
+        "roles": sorted(roles),
         "permissions": user.get("dashboard_permissions"),
     }
 

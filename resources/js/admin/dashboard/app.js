@@ -204,7 +204,9 @@
       const privilegedRole = role =>
         ["Super Admin", "CEO / Executive"].includes(role);
       const canAccessView = (view) =>
-        effectivePermissions()[view]?.view ?? false;
+        view === "role-permissions"
+          ? ["Super Admin", "CEO / Executive"].includes(state.role)
+          : (effectivePermissions()[view]?.view ?? false);
       const canUseAgent = (agent) =>
         ({
           executive_overview: "overview",
@@ -235,6 +237,8 @@
           .includes(state.role);
       const canManageCustomerProfiles = () =>
         effectivePermissions()["customer-profiles"]?.manage === true;
+      const canManageScopedGrants = () =>
+        ["Super Admin", "CEO / Executive"].includes(state.role);
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
       const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
@@ -336,6 +340,57 @@
           option.classList.toggle("is-active", active);
           option.setAttribute("aria-pressed", active ? "true" : "false");
         });
+        renderIdentityAccess();
+      }
+      function renderIdentityAccess() {
+        const identityRoleName = $("identity-role-name");
+        if (!identityRoleName && !$("identity-role-select")) return;
+        const preset = rolePermissionPreset(state.role);
+        const viewModules = permissionEntities.filter(
+          ([entity]) => preset[entity]?.view
+        );
+        const manageModules = permissionEntities.filter(
+          ([entity]) => preset[entity]?.manage
+        );
+        if (identityRoleName) identityRoleName.textContent = state.role;
+        replaceSelectOptions(
+          $("identity-role-select"),
+          userRoles.map(role => ({value: role, label: role}))
+        );
+        $("identity-role-select").value = state.role;
+        $("identity-role-description").textContent =
+          dashboardConfig.roleDescriptions[state.role] || "";
+        $("identity-view-count").textContent = viewModules.length;
+        $("identity-manage-count").textContent = manageModules.length;
+        const renderChips = (target, modules, emptyMessage = null) => {
+          target.replaceChildren();
+          if (!modules.length && emptyMessage) {
+            const empty = document.createElement("span");
+            empty.className = "identity-capability-empty";
+            empty.textContent = emptyMessage;
+            target.append(empty);
+            return;
+          }
+          modules.forEach(([, labelKey, icon]) => {
+            const chip = document.createElement("span");
+            chip.className = "identity-capability-chip";
+            const symbol = document.createElement("i");
+            symbol.className = `bi ${icon}`;
+            symbol.setAttribute("aria-hidden", "true");
+            chip.append(symbol, document.createTextNode(t(labelKey)));
+            target.append(chip);
+          });
+        };
+        renderChips($("identity-view-capabilities"), viewModules);
+        renderChips(
+          $("identity-manage-capabilities"),
+          manageModules,
+          t("noManageCapabilities")
+        );
+        $("identity-open-role-permissions").classList.toggle(
+          "d-none",
+          !canAccessView("role-permissions")
+        );
       }
       function setRole(role) {
         if (!userRoles.includes(role)) return;
@@ -506,6 +561,24 @@
               ...group,
               title: state.language === "vi" ? group.title_vi : group.title,
               questions,
+              questionCount: questions.length,
+              questionCountLabel: t("executiveQuestionCount", {
+                count: questions.length,
+              }),
+              permissionLabel: group.permission?.scope === "tenant"
+                ? t("organizationScope")
+                : t("scopedPermission"),
+              permissionIcon: group.permission?.scope === "tenant"
+                ? "bi-buildings"
+                : "bi-shield-check",
+              permissionClass: group.permission?.scope === "tenant"
+                ? "is-tenant"
+                : "is-scoped",
+              permissionTitle: t(
+                group.permission?.scope === "tenant"
+                  ? "organizationScopeHint"
+                  : "scopedPermissionHint"
+              ),
               pinned: questions.some(question => question.pinned),
               open: expanded.has(group.domain)
                 || group.priority === 1
@@ -522,7 +595,12 @@
         );
         $("enterprise-question-role-order").textContent = t(
           "questionsPrioritizedFor",
-          {role: state.role}
+          {
+            role: state.role,
+            count: groups.reduce(
+              (total, group) => total + group.questions.length, 0
+            ),
+          }
         );
         bindExecutiveQuestionActions();
       }
@@ -619,6 +697,332 @@
         } catch (error) {
           status.textContent = t("userManagementFailed", {message: error.message});
           showError(status.textContent);
+        }
+      }
+      function userInitials(user) {
+        return (user?.display_name || "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(-2)
+          .map(part => part[0])
+          .join("")
+          .toUpperCase() || "—";
+      }
+      function replaceSelectOptions(select, options) {
+        select.replaceChildren();
+        options.forEach(option => {
+          const element = document.createElement("option");
+          element.value = option.value;
+          element.textContent = option.label;
+          if (option.disabled) element.disabled = true;
+          select.append(element);
+        });
+      }
+      function roleGroupIcon(role) {
+        return {
+          "Super Admin": "bi-stars",
+          "CEO / Executive": "bi-person-workspace",
+          "Business Director": "bi-briefcase",
+          Sales: "bi-graph-up-arrow",
+          "PR, Branding & Marketing": "bi-megaphone",
+          HR: "bi-people",
+          "IT & Security": "bi-shield-lock",
+          Finance: "bi-cash-stack",
+          Accounting: "bi-calculator",
+          "Legal & Compliance": "bi-balance-scale",
+          "Office Administration": "bi-building",
+          "Business Partner": "bi-diagram-2",
+        }[role] || "bi-people";
+      }
+      function selectedRoleGroups() {
+        return dashboardConfig.roleOrder.filter(role =>
+          !privilegedRole(role) || canManageScopedGrants()
+        );
+      }
+      async function loadRolePermissions() {
+        clearError();
+        try {
+          const [users, grants] = await Promise.all([
+            api("/api/v1/dashboard-users"),
+            api(`${apiBase}/access-grants`),
+          ]);
+          state.users = users;
+          state.accessGrants = grants;
+          state.rolePermissionRole ||= selectedRoleGroups().includes(state.role)
+            ? state.role
+            : selectedRoleGroups()[0];
+          renderRolePermissions();
+          await loadAccessScopeOptions();
+        } catch (error) {
+          showError(error.message);
+        }
+      }
+      function renderRolePermissions() {
+        const roles = selectedRoleGroups();
+        const activeRole = state.rolePermissionRole;
+        const roleUsers = state.users.filter(user => user.role === activeRole);
+        $("role-permissions-role-count").textContent = roles.length;
+        $("role-permissions-user-count").textContent = state.users.length;
+        $("role-permissions-grant-count").textContent = state.accessGrants
+          .filter(grant => !grant.revoked_at)
+          .length;
+        $("role-groups-list").innerHTML = render("role-group-card", {
+          groups: roles.map((role, index) => ({
+            role,
+            description: dashboardConfig.roleDescriptions[role] || "",
+            memberCount: state.users.filter(user => user.role === role).length,
+            icon: roleGroupIcon(role),
+            toneClass: `role-group-tone-${index % 4}`,
+            active: role === activeRole,
+            activeClass: role === activeRole ? "is-active" : "",
+          })),
+        });
+        LeoAdminDom.all("[data-role-group]", $("role-groups-list"))
+          .forEach(button => button.addEventListener("click", () => {
+            state.rolePermissionRole = button.dataset.roleGroup;
+            renderRolePermissions();
+            $("access-grant-role").value = state.rolePermissionRole;
+          }));
+        $("selected-role-title").textContent = activeRole || "";
+        $("selected-role-description").textContent =
+          dashboardConfig.roleDescriptions[activeRole] || "";
+        $("selected-role-member-count").textContent = t("groupMemberCount", {
+          count: roleUsers.length,
+        });
+        $("selected-role-members").innerHTML = render("role-member-chips", {
+          members: roleUsers.map(user => ({
+            initials: userInitials(user),
+            displayName: user.display_name,
+            username: user.username,
+          })),
+          emptyLabel: t("noRoleMembers"),
+        });
+        const preset = rolePermissionPreset(activeRole);
+        $("selected-role-permissions").innerHTML = render(
+          "role-permission-rows",
+          {
+            permissions: permissionEntities.map(([entity, labelKey, icon]) => {
+              const permission = preset[entity];
+              return {
+                label: t(labelKey),
+                icon,
+                summary: permission.view
+                  ? (permission.manage
+                    ? t("viewAndManageInherited")
+                    : t("viewInherited"))
+                  : t("noInheritedAccess"),
+                view: permission.view,
+                manage: permission.manage,
+                viewLabel: t(permission.view ? "viewGranted" : "viewDenied"),
+                manageLabel: t(permission.manage ? "manageGranted" : "manageDenied"),
+                viewIcon: permission.view ? "bi-check-circle-fill" : "bi-dash-circle",
+                manageIcon: permission.manage ? "bi-check-circle-fill" : "bi-dash-circle",
+              };
+            }),
+          }
+        );
+        replaceSelectOptions(
+          $("access-grant-role"),
+          roles.map(role => ({value: role, label: role}))
+        );
+        $("access-grant-role").value = activeRole;
+        replaceSelectOptions(
+          $("access-grant-user"),
+          state.users.map(user => ({
+            value: user.subject,
+            label: `${user.display_name} · ${user.role}`,
+          }))
+        );
+        renderAccessGrantRows();
+      }
+      function renderAccessGrantRows() {
+        const grantOptions = state.accessScopeLabels || {};
+        $("access-grants-body").innerHTML = render("access-grant-rows", {
+          grants: state.accessGrants.map(grant => {
+            const isRole = grant.principal_type === "role"
+              || grant.principal_subject.startsWith("role:");
+            const role = grant.role || grant.principal_subject.replace(/^role:/, "");
+            const user = state.users.find(item =>
+              item.subject === grant.principal_subject
+            );
+            const resourceKey = grant.resource_id
+              || grant.resource_key
+              || grant.project_id
+              || grant.legal_entity_code;
+            const scopeLabel = grantOptions[
+              `${grant.resource_type}:${resourceKey}`
+            ];
+            return {
+              id: grant.id,
+              principal: isRole ? role : (user?.display_name || grant.principal_subject),
+              principalHint: isRole ? t("roleGroupAllMembers") : (user?.role || t("specificUser")),
+              principalIcon: isRole ? "bi-people-fill" : "bi-person-fill",
+              principalTone: isRole ? "is-role" : "is-user",
+              scope: scopeLabel || [
+                humanize(grant.resource_type),
+                resourceKey ? String(resourceKey) : t("entireOrganization"),
+              ].filter(Boolean).join(" · "),
+              permissions: (grant.permissions || []).map(humanize).join(", "),
+              expiry: grant.revoked_at
+                ? `${t("revoked")} ${formatDate(grant.revoked_at)}`
+                : grant.valid_until
+                  ? formatDate(grant.valid_until)
+                  : t("noExpiry"),
+              revoked: Boolean(grant.revoked_at),
+            };
+          }),
+        });
+        LeoAdminDom.all("[data-revoke-grant]", $("access-grants-body"))
+          .forEach(button => button.addEventListener("click", () =>
+            revokeAccessGrant(button.dataset.revokeGrant)
+          ));
+      }
+      async function loadAccessScopeOptions() {
+        const type = $("access-grant-resource-type").value;
+        const select = $("access-grant-scope");
+        const manual = $("access-grant-scope-manual");
+        state.accessScopeLabels ||= {};
+        if (type === "tenant") {
+          select.disabled = true;
+          manual.classList.add("d-none");
+          replaceSelectOptions(select, [{
+            value: "",
+            label: t("entireOrganization"),
+          }]);
+          return;
+        }
+        const config = {
+          project: ["projects", item => item.id, item => item.name || item.project_code],
+          legal_entity: ["legal-entities", item => item.legal_entity_code, item => item.legal_name],
+          unit: ["units", item => item.id, item => item.unit_code],
+          opportunity: ["opportunities", item => item.id, item => item.name || item.opportunity_code],
+          business_metric: ["metrics", item => item.id, item => item.name || item.metric_code],
+          knowledge_source: ["knowledge-sources", item => item.id, item => item.name],
+          customer_profile: ["customer-profiles", item => item.cdp_profile_id, item => item.full_name || item.cdp_profile_id],
+          survey: ["surveys", item => item.id, item => item.name || item.code],
+        }[type];
+        select.disabled = false;
+        replaceSelectOptions(select, [{
+          value: "",
+          label: t("loadingOptions"),
+        }]);
+        manual.classList.add("d-none");
+        if (!config) return;
+        try {
+          const [resource, valueOf, labelOf] = config;
+          const endpoint = ["customer-profiles", "surveys"].includes(resource)
+            ? `${apiBase}/${resource}?page_size=100`
+            : `${apiBase}/resources/${resource}?page_size=100`;
+          const result = await api(endpoint);
+          const items = result.items || [];
+          replaceSelectOptions(select, [
+            {value: "", label: t("selectResource")},
+            ...items.map(item => {
+              const value = String(valueOf(item) || "");
+              const label = String(labelOf(item) || value);
+              state.accessScopeLabels[`${type}:${value}`] = label;
+              return {value, label};
+            }),
+          ]);
+          select.classList.remove("d-none");
+          manual.classList.add("d-none");
+          renderAccessGrantRows();
+        } catch (error) {
+          select.classList.add("d-none");
+          manual.classList.remove("d-none");
+          manual.placeholder = t("manualResourceIdHint", {message: error.message});
+        }
+      }
+      function syncAccessGrantTarget() {
+        const type = LeoAdminDom.one(
+          'input[name="access-grant-principal-type"]:checked'
+        )?.value || "role";
+        $("access-grant-role-wrap").classList.toggle("d-none", type !== "role");
+        $("access-grant-user-wrap").classList.toggle("d-none", type !== "user");
+      }
+      function setAccessGrantForm(open) {
+        $("role-permission-grant-form-wrap").classList.toggle("d-none", !open);
+        $("role-permission-new-grant").setAttribute(
+          "aria-expanded", open ? "true" : "false"
+        );
+        if (open) $("access-grant-role").value = state.rolePermissionRole;
+      }
+      async function saveAccessGrant(event) {
+        event.preventDefault();
+        const permissions = LeoAdminDom.all(
+          "[data-access-grant-permission]",
+          $("access-grant-form")
+        ).filter(input => input.checked).map(input =>
+          input.dataset.accessGrantPermission
+        );
+        const principalType = LeoAdminDom.one(
+          'input[name="access-grant-principal-type"]:checked'
+        )?.value || "role";
+        const selectedUser = state.users.find(user =>
+          user.subject === $("access-grant-user").value
+        );
+        const resourceType = $("access-grant-resource-type").value;
+        const scope = resourceType === "tenant"
+          ? null
+          : ($("access-grant-scope").classList.contains("d-none")
+            ? $("access-grant-scope-manual").value.trim()
+            : $("access-grant-scope").value);
+        if (resourceType !== "tenant" && !scope) {
+          showError(t("resourceScopeRequired"));
+          return;
+        }
+        const expiresValue = $("access-grant-valid-until").value;
+        $("access-grant-save").disabled = true;
+        try {
+          const payload = {
+            principal_type: principalType,
+            principal_subject: principalType === "user"
+              ? selectedUser?.subject
+              : null,
+            resource_type: resourceType,
+            role: principalType === "role"
+              ? $("access-grant-role").value
+              : (selectedUser?.role || state.rolePermissionRole),
+            permissions,
+            valid_until: expiresValue
+              ? new Date(expiresValue).toISOString()
+              : null,
+          };
+          if (resourceType === "project") {
+            payload.project_id = scope;
+            payload.resource_id = scope;
+          } else if (resourceType === "legal_entity") {
+            payload.legal_entity_code = scope;
+          } else if (resourceType === "customer_profile") {
+            payload.resource_key = scope;
+          } else if (resourceType !== "tenant") {
+            payload.resource_id = scope;
+          }
+          await api(`${apiBase}/access-grants`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          $("access-grant-form").reset();
+          syncAccessGrantTarget();
+          setAccessGrantForm(false);
+          await loadRolePermissions();
+          toast(t("resourceAccessGranted"));
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          $("access-grant-save").disabled = false;
+        }
+      }
+      async function revokeAccessGrant(grantId) {
+        try {
+          await api(
+            `${apiBase}/access-grants/${encodeURIComponent(grantId)}`,
+            {method: "DELETE"}
+          );
+          await loadRolePermissions();
+          toast(t("resourceAccessRevoked"));
+        } catch (error) {
+          showError(error.message);
         }
       }
       function collectDashboardPermissions() {
@@ -3924,7 +4328,7 @@
         const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
-          || ["overview", "enterprise-chat", "user-management", "customer-profiles", "surveys"].includes(view)
+          || ["overview", "enterprise-chat", "user-management", "role-permissions", "customer-profiles", "surveys"].includes(view)
         )
           ? view
           : "overview";
@@ -3960,9 +4364,13 @@
           "d-none",
           !accessAllowed || state.view !== "user-management"
         );
+        $("role-permissions-view").classList.toggle(
+          "d-none",
+          !accessAllowed || state.view !== "role-permissions"
+        );
         $("access-restricted-view").classList.toggle("d-none", accessAllowed);
         $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
-        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isCustomerProfiles || isSurvey || state.view === "user-management");
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isCustomerProfiles || isSurvey || ["user-management", "role-permissions"].includes(state.view));
         $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
@@ -3975,6 +4383,8 @@
             ? t("aiAgents")
           : state.view === "user-management"
             ? t("userManagement")
+          : state.view === "role-permissions"
+            ? t("rolePermissions")
           : isCustomerProfiles
             ? t("customerProfile")
           : isSurvey
@@ -3996,6 +4406,8 @@
             ? t("enterpriseChatDescription")
           : state.view === "user-management"
             ? t("userManagementDescription")
+          : state.view === "role-permissions"
+            ? t("rolePermissionsDescription")
           : isCustomerProfiles
             ? t("customerProfilesDescription")
           : isSurvey
@@ -4024,6 +4436,8 @@
           loadExecutiveWorkspace();
         } else if (state.view === "user-management") {
           loadDashboardUsers();
+        } else if (state.view === "role-permissions") {
+          loadRolePermissions();
         } else if (isCustomerProfiles) {
           loadCustomerProfiles();
         } else if (isSurvey) {
@@ -5218,6 +5632,18 @@
       });
       on("#new-dashboard-user", "click", () => openDashboardUserModal());
       on("#dashboard-user-form", "submit", saveDashboardUser);
+      on("#access-grant-form", "submit", saveAccessGrant);
+      on("#role-permission-new-grant", "click", () =>
+        setAccessGrantForm(
+          $("role-permission-grant-form-wrap").classList.contains("d-none")
+        )
+      );
+      on("#access-grant-cancel", "click", () => setAccessGrantForm(false));
+      on("#open-role-user-management", "click", () =>
+        showView("user-management")
+      );
+      on('input[name="access-grant-principal-type"]', "change", syncAccessGrantTarget);
+      on("#access-grant-resource-type", "change", loadAccessScopeOptions);
       on("#dashboard-user-role", "change", () => {
         $("dashboard-user-role-hint").textContent =
           dashboardConfig.roleDescriptions[$("dashboard-user-role").value] || "";
@@ -5238,7 +5664,16 @@
       );
       on("#sidebar-backdrop", "click", () => setSidebarOpen(false));
       jQuery("#identity-modal").on("shown.bs.modal", function () {
+        renderIdentityAccess();
         jQuery(this).find(".btn-close").trigger("focus");
+      });
+      on("#identity-role-select", "change", event => {
+        setRole(event.target.value);
+        renderIdentityAccess();
+      });
+      on("#identity-open-role-permissions", "click", () => {
+        bootstrap.Modal.getInstance($("identity-modal"))?.hide();
+        showView("role-permissions");
       });
       jQuery(document).on("click", "[data-nav-toggle]", function () {
         const collapsed = this.getAttribute("aria-expanded") === "true";

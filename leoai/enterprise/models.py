@@ -372,6 +372,28 @@ domain_audit_events = Table(
     Column("occurred_at", DateTime(timezone=True), nullable=False),
 )
 
+access_grants = Table(
+    "access_grants",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("principal_type", String(20), nullable=False),
+    Column("principal_subject", Text, nullable=False),
+    Column("resource_type", String(50), nullable=False),
+    Column("resource_id", PGUUID(as_uuid=True)),
+    Column("resource_key", Text),
+    Column("legal_entity_code", String(100)),
+    Column("project_id", PGUUID(as_uuid=True)),
+    Column("role", String(50), nullable=False),
+    Column("permissions", ARRAY(Text), nullable=False),
+    Column("valid_from", DateTime(timezone=True), nullable=False),
+    Column("valid_until", DateTime(timezone=True)),
+    Column("granted_by", Text),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("revoked_by", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 ai_work_runs = Table(
     "ai_work_runs",
     tenant_metadata,
@@ -1423,8 +1445,9 @@ def identity_can_access(
         )
         return (
             role is not None
-            and executive_role_can_access(role, view)
-            and action == "view"
+            and default_executive_permissions(role)
+            .get(view, {})
+            .get(action, False)
         )
     return bool(identity.permissions.get(view, {}).get(action, False))
 

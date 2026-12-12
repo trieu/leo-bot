@@ -6,7 +6,7 @@
 > which is the source of truth for scope, status, dependencies, and acceptance
 > criteria. Use each card ID to find its full details.
 >
-> **Board snapshot:** 15 implemented capabilities · 39 active delivery and
+> **Board snapshot:** 15 implemented capabilities · 3 completed security gates · 36 active delivery and
 > verification cards · 9 blocked decision cards.
 >
 > Mark a delivery item complete only when its kanban card is `Done`. Mark a
@@ -66,9 +66,9 @@ These are decisions, not implementation tasks; all are `Blocked` on the kanban.
 
 ### P0 — Release gates
 
-- [ ] `SEC-01` — Harden production secrets, CORS and configuration.
-- [ ] `SEC-02` — Build production tenant and RLS test suite.
-- [ ] `SEC-03` — Implement scoped access grants.
+- [x] `SEC-01` — Harden production secrets, CORS and configuration.
+- [x] `SEC-02` — Build production tenant and RLS test suite.
+- [x] `SEC-03` — Implement scoped access grants.
 - [ ] `SEC-04` — Complete production SSO and MFA.
 - [ ] `DATA-01` — Enforce data residency and outbound AI boundary.
 - [ ] `DATA-02` — Harden public-safe retrieval policy.

@@ -587,6 +587,89 @@ def users_and_profiles_sql() -> str:
     return user_sql + "\n" + profile_sql
 
 
+def role_access_grants_sql() -> str:
+    roles = (
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    )
+    rows = [
+        [
+            quote(str(stable_uuid(f"demo:role-access:{role}"))),
+            quote(TENANT_ID),
+            quote("role"),
+            quote(f"role:{role}"),
+            quote("tenant"),
+            "NULL",
+            "NULL",
+            "NULL",
+            quote(role),
+            text_array(["view"]),
+            quote("2026-01-01T00:00:00+07:00"),
+            quote("demo-seed-admin"),
+        ]
+        for role in roles
+    ]
+    return insert(
+        "access_grants",
+        (
+            "id",
+            "tenant_id",
+            "principal_type",
+            "principal_subject",
+            "resource_type",
+            "resource_id",
+            "legal_entity_code",
+            "project_id",
+            "role",
+            "permissions",
+            "valid_from",
+            "granted_by",
+        ),
+        rows,
+        """ON CONFLICT (id) DO UPDATE SET
+  principal_type = EXCLUDED.principal_type,
+  principal_subject = EXCLUDED.principal_subject,
+  resource_type = EXCLUDED.resource_type,
+  resource_id = EXCLUDED.resource_id,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  project_id = EXCLUDED.project_id,
+  role = EXCLUDED.role,
+  permissions = EXCLUDED.permissions,
+  valid_from = EXCLUDED.valid_from,
+  granted_by = EXCLUDED.granted_by,
+  valid_until = NULL,
+  revoked_at = NULL,
+  revoked_by = NULL""",
+    )
+
+
+def role_assignments_sql() -> str:
+    return f"""INSERT INTO enterprise_user_roles (
+    tenant_id, user_id, role_code, is_primary, assigned_by
+)
+SELECT tenant_id, id, role, TRUE, 'demo-seed'
+FROM system_users
+WHERE tenant_id = {quote(TENANT_ID)}
+  AND role IN (1000, 900, 700, 600, 550, 500, 450, 400, 350, 300, 250, 200)
+ON CONFLICT (tenant_id, user_id, role_code) DO UPDATE SET
+  is_primary = TRUE,
+  assigned_by = EXCLUDED.assigned_by,
+  valid_from = CASE
+    WHEN enterprise_user_roles.revoked_at IS NULL
+      THEN enterprise_user_roles.valid_from
+    ELSE NOW()
+  END,
+  valid_until = NULL,
+  revoked_at = NULL,
+  updated_at = NOW();"""
+
+
 def project_and_units_sql() -> str:
     project_id = stable_uuid("project:river-park")
     project = insert(
@@ -3308,6 +3391,7 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("1. Legal entities", legal_entities_sql())
     body += section("2. Authorized staff and synthetic customer profiles", users_and_profiles_sql())
     body += section("3. Public project catalog and unit inventory", project_and_units_sql())
+    body += section("3.1 Approved role-group resource scopes", role_access_grants_sql())
     body += section("4. Demo 1 – investment opportunity and report", investment_sql())
     body += section(
         "5. Knowledge/evidence for Demo 1 and Demo 3",
@@ -3318,6 +3402,7 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("8. Additional connected portfolio cases", portfolio_sql())
     body += section("9. Project-linked customer profiles", customer_project_profiles_sql())
     body += section("10. Survey lifecycle and response analytics", customer_surveys_sql())
+    body += section("10.1 Canonical user-role assignments", role_assignments_sql())
     body += section("11. Seed completeness checks", validation_sql())
     body += "\nDROP FUNCTION seed_vec768(TEXT);\nCOMMIT;\n"
     return body

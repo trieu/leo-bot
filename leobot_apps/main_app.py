@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from leobot_apps.main_config import (
+    CORS_ALLOWED_ORIGINS,
     RESOURCES_DIR,
     TEMPLATES_DIR,
     leobot_lifespan,
@@ -37,7 +38,7 @@ def create_app() -> FastAPI:
     app = FastAPI(lifespan=leobot_lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=CORS_ALLOWED_ORIGINS,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

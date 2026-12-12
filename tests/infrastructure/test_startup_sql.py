@@ -78,7 +78,47 @@ def test_shared_initializer_applies_sql_in_order_and_stops_on_failure(
         ).read_text()
 
 
-@pytest.mark.parametrize("missing", ["leo360_schema.sql", "geo_places_search_indexes.sql"])
+def test_initializer_bootstraps_app_role_without_secret_command_arguments(
+    mock_docker,
+):
+    log, environment = mock_docker
+    password = "generated-application-role-secret"
+    environment.update({
+        "LEOBOT_DEV_MODE": "false",
+        "PGSQL_DB_URL": (
+            f"postgresql://leo_app:{password}@localhost:5433/test_leo360"
+        ),
+        "LEOBOT_DB_APP_ROLE": "leo_app",
+        "LEOBOT_DB_APP_PASSWORD": password,
+    })
+    result = subprocess.run(
+        ["bash", str(ROOT / "dockers/pgsql/start_pgsql_pgvector.sh")],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert calls[-1]["sql"] == (
+        ROOT / "sql_scripts/leo360_app_role.sql"
+    ).read_text()
+    assert all(password not in " ".join(call["args"]) for call in calls)
+    assert "-e" in calls[-1]["args"]
+    assert password not in result.stdout
+    assert password not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "leo360_schema.sql",
+        "geo_places_search_indexes.sql",
+        "leo360_app_role.sql",
+    ],
+)
 def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, missing):
     script_dir = tmp_path / "dockers" / "pgsql"
     script_dir.mkdir(parents=True)
@@ -86,7 +126,11 @@ def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, miss
     script.write_text((ROOT / "dockers/pgsql/start_pgsql_pgvector.sh").read_text())
     sql_dir = tmp_path / "sql_scripts"
     sql_dir.mkdir()
-    for name in ("leo360_schema.sql", "geo_places_search_indexes.sql"):
+    for name in (
+        "leo360_schema.sql",
+        "geo_places_search_indexes.sql",
+        "leo360_app_role.sql",
+    ):
         if name != missing:
             (sql_dir / name).write_text("")
     result = subprocess.run(
@@ -217,6 +261,25 @@ def test_real_estate_seed_contains_twelve_role_specific_demo_users():
         assert role in seed
         assert f", {role_code}, 200," in seed
     assert "SELECT (count(*) = 12)::int" in seeding
+
+
+def test_real_estate_seed_grants_scoped_chat_roles_explicit_tenant_scope():
+    seed = (ROOT / "data_seeding/real_estate_seed_all_tables.sql").read_text()
+    expected_roles = (
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    )
+
+    for role in expected_roles:
+        assert f"'role:{role}'" in seed
+    assert "Approved role-group resource scopes" in seed
+    assert "principal_type, principal_subject" in seed
 
 
 def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():

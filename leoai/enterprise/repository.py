@@ -41,6 +41,7 @@ from leoai.enterprise.errors import (
 )
 from leoai.enterprise.models import (
     ai_work_runs,
+    access_grants,
     business_metric_definitions,
     business_metric_values,
     domain_audit_events,
@@ -1481,6 +1482,192 @@ class TenantKnowledgeRepository:
             activity = [dict(row) for row in activity_result.mappings()]
         return OverviewRows(counts, governance, quality, activity)
 
+    async def effective_access_grants(
+        self,
+        tenant_id: str,
+        principal_subject: str,
+        role_names: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        now = func.now()
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(access_grants)
+                .where(
+                    access_grants.c.tenant_id == tenant_id,
+                    or_(
+                        access_grants.c.principal_subject == principal_subject,
+                        and_(
+                            access_grants.c.principal_type == "role",
+                            access_grants.c.principal_subject.in_([
+                                f"role:{role}" for role in role_names
+                            ]),
+                        ),
+                    ),
+                    access_grants.c.revoked_at.is_(None),
+                    access_grants.c.valid_from <= now,
+                    or_(
+                        access_grants.c.valid_until.is_(None),
+                        access_grants.c.valid_until > now,
+                    ),
+                )
+                .order_by(access_grants.c.created_at.desc())
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def list_access_grants(
+        self, tenant_id: str, principal_subject: str | None = None
+    ) -> list[dict[str, Any]]:
+        statement = select(access_grants).where(
+            access_grants.c.tenant_id == tenant_id
+        )
+        if principal_subject:
+            statement = statement.where(
+                access_grants.c.principal_subject == principal_subject
+            )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                statement.order_by(access_grants.c.created_at.desc())
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def create_access_grant(
+        self,
+        tenant_id: str,
+        *,
+        actor_subject: str,
+        principal_type: str,
+        principal_subject: str,
+        resource_type: str,
+        resource_id: UUID | None,
+        resource_key: str | None,
+        legal_entity_code: str | None,
+        project_id: UUID | None,
+        role: str,
+        permissions: Sequence[str],
+        valid_until: datetime | None,
+    ) -> dict[str, Any]:
+        grant_id = uuid7()
+        async with self.transaction(tenant_id) as unit:
+            await unit._assert_legal_entity_exists(legal_entity_code)
+            await unit._assert_project_exists(project_id)
+            direct_tables = {
+                "legal_entity": legal_entities,
+                "project": real_estate_projects,
+                "unit": real_estate_units,
+                "opportunity": investment_opportunities,
+                "business_metric": business_metric_definitions,
+                "knowledge_source": knowledge_sources,
+                "survey": customer_surveys,
+                "work_run": ai_work_runs,
+                "audit_event": domain_audit_events,
+            }
+            direct_table = direct_tables.get(resource_type)
+            if resource_id is not None and direct_table is not None:
+                exists_result = await unit.session.execute(
+                    select(direct_table.c.id).where(
+                        direct_table.c.tenant_id == tenant_id,
+                        direct_table.c.id == resource_id,
+                    )
+                )
+                if exists_result.scalar_one_or_none() is None:
+                    raise TenantKnowledgeValidationError(
+                        "The scoped resource does not belong to this tenant."
+                    )
+            if resource_type == "customer_profile" and resource_key:
+                exists_result = await unit.session.execute(
+                    text(
+                        "SELECT 1 FROM customer_profile "
+                        "WHERE tenant_id = :tenant_id "
+                        "AND cdp_profile_id = :resource_key"
+                    ),
+                    {
+                        "tenant_id": tenant_id,
+                        "resource_key": resource_key,
+                    },
+                )
+                if exists_result.scalar_one_or_none() is None:
+                    raise TenantKnowledgeValidationError(
+                        "The scoped customer profile does not belong to this tenant."
+                    )
+            result = await unit.session.execute(
+                insert(access_grants)
+                .values(
+                    id=grant_id,
+                    tenant_id=tenant_id,
+                    principal_type=principal_type,
+                    principal_subject=principal_subject,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    resource_key=resource_key,
+                    legal_entity_code=legal_entity_code,
+                    project_id=project_id,
+                    role=role,
+                    permissions=list(permissions),
+                    valid_until=valid_until,
+                    granted_by=actor_subject,
+                )
+                .returning(*access_grants.c)
+            )
+            row = dict(result.mappings().one())
+            await unit.append_audit_event(
+                subject=actor_subject,
+                action="access_grant.created",
+                entity_type="access_grants",
+                entity_id=grant_id,
+                detail={
+                    "principal_subject": principal_subject,
+                    "principal_type": principal_type,
+                    "resource_type": resource_type,
+                    "resource_id": str(resource_id) if resource_id else None,
+                    "resource_key": resource_key,
+                    "legal_entity_code": legal_entity_code,
+                    "project_id": str(project_id) if project_id else None,
+                    "permissions": list(permissions),
+                },
+            )
+            return row
+
+    async def revoke_access_grant(
+        self,
+        tenant_id: str,
+        grant_id: UUID,
+        actor_subject: str,
+    ) -> bool:
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                update(access_grants)
+                .where(
+                    access_grants.c.tenant_id == tenant_id,
+                    access_grants.c.id == grant_id,
+                    access_grants.c.revoked_at.is_(None),
+                )
+                .values(revoked_at=func.now(), revoked_by=actor_subject)
+                .returning(
+                    access_grants.c.principal_subject,
+                    access_grants.c.resource_type,
+                    access_grants.c.resource_id,
+                    access_grants.c.permissions,
+                )
+            )
+            row = result.mappings().one_or_none()
+            if row is None:
+                return False
+            await unit.append_audit_event(
+                subject=actor_subject,
+                action="access_grant.revoked",
+                entity_type="access_grants",
+                entity_id=grant_id,
+                detail={
+                    "principal_subject": row["principal_subject"],
+                    "resource_type": row["resource_type"],
+                    "resource_id": (
+                        str(row["resource_id"]) if row["resource_id"] else None
+                    ),
+                    "permissions": list(row["permissions"]),
+                },
+            )
+            return True
+
     async def list_records(
         self,
         tenant_id: str,
@@ -2080,7 +2267,9 @@ class TenantKnowledgeRepository:
                     "search_text": clean_query,
                     "limit": max(1, min(12, limit)),
                     "restrict_sources": bool(source_ids),
-                    "source_ids": json.dumps([str(value) for value in source_ids]),
+                    "source_ids": json.dumps(
+                        [str(value) for value in source_ids]
+                    ),
                 },
             )
             return [dict(row) for row in result.mappings()]

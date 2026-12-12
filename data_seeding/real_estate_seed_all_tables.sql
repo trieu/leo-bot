@@ -90,6 +90,37 @@ VALUES
 ON CONFLICT (tenant_id, project_id, unit_code) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
+-- 3.1 Approved role-group resource scopes for the demo tenant
+-- ---------------------------------------------------------------------------
+INSERT INTO access_grants (
+  id, tenant_id, principal_type, principal_subject, resource_type, resource_id,
+  legal_entity_code, project_id, role, permissions, valid_from, granted_by
+)
+VALUES
+  ('551730be-e3ba-5ae6-8cdd-904834fded92', 'enterprise_demo', 'role', 'role:Sales', 'tenant', NULL, NULL, NULL, 'Sales', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('449eebd3-925a-55cf-939f-730df8af8fdf', 'enterprise_demo', 'role', 'role:PR, Branding & Marketing', 'tenant', NULL, NULL, NULL, 'PR, Branding & Marketing', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('a680dd8b-6714-522f-9e95-c146f873dae7', 'enterprise_demo', 'role', 'role:HR', 'tenant', NULL, NULL, NULL, 'HR', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('f6731c01-7ec8-5c7d-bb42-9882a3c3618e', 'enterprise_demo', 'role', 'role:Finance', 'tenant', NULL, NULL, NULL, 'Finance', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('1bd59c03-4133-5d2a-b268-62c9a90ac86b', 'enterprise_demo', 'role', 'role:Accounting', 'tenant', NULL, NULL, NULL, 'Accounting', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('fbb95786-d088-5777-91e3-0dd7ffb8d3a6', 'enterprise_demo', 'role', 'role:Legal & Compliance', 'tenant', NULL, NULL, NULL, 'Legal & Compliance', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('196be1dc-c6ec-59c5-9d6c-e62e0f772a1a', 'enterprise_demo', 'role', 'role:Office Administration', 'tenant', NULL, NULL, NULL, 'Office Administration', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin'),
+  ('5458489b-ffcd-549c-ab73-0fd4b947d217', 'enterprise_demo', 'role', 'role:Business Partner', 'tenant', NULL, NULL, NULL, 'Business Partner', ARRAY['view']::text[], '2026-01-01T00:00:00+07:00', 'demo-seed-admin')
+ON CONFLICT (id) DO UPDATE SET
+  principal_type = EXCLUDED.principal_type,
+  principal_subject = EXCLUDED.principal_subject,
+  resource_type = EXCLUDED.resource_type,
+  resource_id = EXCLUDED.resource_id,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  project_id = EXCLUDED.project_id,
+  role = EXCLUDED.role,
+  permissions = EXCLUDED.permissions,
+  valid_from = EXCLUDED.valid_from,
+  granted_by = EXCLUDED.granted_by,
+  valid_until = NULL,
+  revoked_at = NULL,
+  revoked_by = NULL;
+
+-- ---------------------------------------------------------------------------
 -- 4. Demo 1 – investment opportunity and report
 -- ---------------------------------------------------------------------------
 INSERT INTO investment_opportunities (id, tenant_id, project_id, opportunity_code, legal_entity_code, name, address, latitude, longitude, geom, land_area_m2, asking_price, currency, owner_subject, owner_unit, status, verification_status, source_system, source_record_id, attributes)
@@ -5065,6 +5096,27 @@ VALUES
   ('72182681-04a5-5dbf-ba98-dd9a9c6159f5', 'enterprise_demo', 'real-estate-profile-0042', NULL, NULL, NULL, NULL, 'survey', 'VIEWING_FEEDBACK_2026', '{"survey_response_code": "SUR-02-021", "synthetic": true}'::jsonb, 'Chưa xác định', NULL, 'qualified', 'survey_qualified', NULL, 'Sales', 'a71cb36e-35e5-5e20-9e5f-53637c279ab7', 'unchecked', NULL, NULL, NULL, NULL, NULL, 'SUR-02-021', '2026-11-15T08:00:00+07:00'),
   ('40ffe364-e99f-5497-80c8-f1aae10dffc6', 'enterprise_demo', 'real-estate-profile-0048', NULL, NULL, NULL, NULL, 'survey', 'PARTNER_PULSE_Q4', '{"survey_response_code": "SUR-03-007", "synthetic": true}'::jsonb, 'Chưa xác định', NULL, 'new', NULL, NULL, 'Sales', '1cc3bbbf-8ba2-58d2-8c27-fbedceb81eff', 'unchecked', NULL, NULL, NULL, NULL, NULL, 'SUR-03-007', '2026-11-15T08:00:00+07:00')
 ON CONFLICT (id) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- 10.1 Canonical user-role assignments
+INSERT INTO enterprise_user_roles (
+    tenant_id, user_id, role_code, is_primary, assigned_by
+)
+SELECT tenant_id, id, role, TRUE, 'demo-seed'
+FROM system_users
+WHERE tenant_id = 'enterprise_demo'
+  AND role IN (1000, 900, 700, 600, 550, 500, 450, 400, 350, 300, 250, 200)
+ON CONFLICT (tenant_id, user_id, role_code) DO UPDATE SET
+  is_primary = TRUE,
+  assigned_by = EXCLUDED.assigned_by,
+  valid_from = CASE
+    WHEN enterprise_user_roles.revoked_at IS NULL
+      THEN enterprise_user_roles.valid_from
+    ELSE NOW()
+  END,
+  valid_until = NULL,
+  revoked_at = NULL,
+  updated_at = NOW();
 
 -- ---------------------------------------------------------------------------
 -- 11. Seed completeness checks
