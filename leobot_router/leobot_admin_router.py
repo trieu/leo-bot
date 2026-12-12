@@ -87,6 +87,7 @@ def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
         {
             **context,
             "csp_nonce": nonce,
+            "keycloak_enabled": keycloak_enabled,
             "role_permissions": {
                 role: default_executive_permissions(role)
                 for role in EXECUTIVE_ROLE_ORDER
@@ -294,7 +295,7 @@ def require_authenticated_admin(
     authorization: str | None = Header(None),
     admin_session: str | None = Cookie(None, alias=ADMIN_SESSION_COOKIE),
 ) -> dict:
-    """Require an authorized SSO user and return a tenant-bound principal."""
+    """Require an authorized admin and return a tenant-bound principal."""
     if LEOBOT_DEV_MODE:
         session_id = _cookie_session_id(sid, authorization, admin_session)
         if not session_id:
@@ -704,7 +705,7 @@ async def admin_login_page(request: Request):
     if not LEOBOT_DEV_MODE:
         if keycloak_openid is not None:
             return RedirectResponse(url="/_leoai/sso/login")
-        return HTMLResponse(status_code=503, content="Admin SSO is not configured.")
+        return HTMLResponse(status_code=503, content="Admin authentication is unavailable.")
     return templates.TemplateResponse(
         request,
         "admin/login.html",
@@ -1214,20 +1215,22 @@ else:
             """
             <!doctype html><html lang="en"><head><meta charset="utf-8">
             <title>Admin unavailable</title></head><body>
-            <main><h1>Admin SSO unavailable</h1>
-            <p>Keycloak must be configured before this dashboard can be used.</p></main>
+            <main><h1>Admin authentication unavailable</h1>
+            <p>Local administration requires development mode.</p></main>
             </body></html>
             """,
             status_code=503,
         )
 
-    @router.get("/_leoai/sso/login")
-    async def login_disabled():
-        return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
-
-    @router.get("/_leoai/sso/me", response_class=JSONResponse)
-    async def get_me_disabled():
-        return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
+    @router.post("/admin/logout")
+    async def admin_logout_disabled(
+        sid: str | None = Form(None),
+    ):
+        if not LEOBOT_DEV_MODE:
+            raise HTTPException(status_code=404)
+        if sid:
+            REDIS_CLIENT.delete(sid)
+        return RedirectResponse(url="/admin/login", status_code=303)
 
     @router.get("/_leoai/dev/me", response_class=JSONResponse)
     async def get_development_me(
@@ -1242,11 +1245,3 @@ else:
                 "development": True,
             }
         raise HTTPException(status_code=404)
-
-    @router.get("/_leoai/sso/logout")
-    async def logout_disabled(sid: str | None = None):
-        if sid:
-            REDIS_CLIENT.delete(sid)
-        if LEOBOT_DEV_MODE:
-            return RedirectResponse(url="/admin/login", status_code=303)
-        return RedirectResponse(url="/")

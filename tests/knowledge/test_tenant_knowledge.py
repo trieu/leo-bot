@@ -1666,6 +1666,7 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
 
 def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "keycloak_enabled", False)
     monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
     monkeypatch.setattr(
         admin_routes,
@@ -1693,6 +1694,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     response = client.get("/dashboard?sid=test-session")
 
     assert response.status_code == 200
+    assert 'action="/admin/logout"' in response.text
+    assert 'action="/_leoai/sso/logout"' not in response.text
+    registered_paths = set(app.openapi()["paths"])
+    assert "/admin/logout" in registered_paths
+    assert "/_leoai/sso/login" not in registered_paths
+    assert "/_leoai/sso/me" not in registered_paths
+    assert "/_leoai/sso/logout" not in registered_paths
+    deleted_sessions = []
+    monkeypatch.setattr(
+        admin_routes.REDIS_CLIENT,
+        "delete",
+        deleted_sessions.append,
+    )
+    logout_response = client.post(
+        "/admin/logout",
+        data={"sid": "test-session"},
+        follow_redirects=False,
+    )
+    assert logout_response.status_code == 303
+    assert logout_response.headers["location"] == "/admin/login"
+    assert deleted_sessions == ["test-session"]
     assert "Real Estate Data &amp; Knowledge" in response.text
     assert "Portfolio Data" in response.text
     assert "Knowledge Source Health" in response.text
