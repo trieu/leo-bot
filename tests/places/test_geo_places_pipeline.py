@@ -1,6 +1,9 @@
 import asyncio
+import httpx
+import requests
+from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 from uuid import UUID, uuid5, NAMESPACE_URL
 
 import pytest
@@ -20,6 +23,12 @@ from dags_pipelines.geo_places_pipeline import (
     MASS_SCHEMA,
     MassScheduleOutputError,
     build_place_search_query,
+    KnowledgeEnrichmentConfig,
+    process_knowledge,
+    process_knowledge,
+    _search_context_with_retry,
+    _search_places_with_retry,
+    BRAVE_SEARCH_RETRY_ATTEMPTS,
 )
 
 
@@ -246,6 +255,207 @@ def test_knowledge_repository_upserts_source_and_chunks():
     assert all(isinstance(row[0], str) and isinstance(row[1], str) for row in chunk_rows)
     assert chunk_rows[0][0] == str(uuid5(source_id, "0"))
     assert all(row[1] == "global" for row in chunk_rows)
+
+
+def test_brave_context_search_retries_transient_http_status(monkeypatch):
+    from dags_pipelines import geo_places_pipeline as pipeline
+
+    request = httpx.Request("GET", "https://api.search.brave.com/test")
+    attempts = 0
+
+    class SearchClient:
+        async def search(self, *_args, **_kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise httpx.HTTPStatusError(
+                    "temporarily unavailable",
+                    request=request,
+                    response=httpx.Response(503, request=request),
+                )
+            return [{"url": "https://example.com", "title": "Coffee"}]
+
+    async def no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(pipeline.asyncio, "sleep", no_wait)
+
+    result = asyncio.run(
+        _search_context_with_retry(
+            SearchClient(),
+            "Coffee",
+            count=10,
+            search_lang="vi",
+        )
+    )
+
+    assert result == [{"url": "https://example.com", "title": "Coffee"}]
+    assert attempts == 2
+
+
+def test_brave_context_search_stops_after_retry_budget(monkeypatch):
+    from dags_pipelines import geo_places_pipeline as pipeline
+
+    request = httpx.Request("GET", "https://api.search.brave.com/test")
+    attempts = 0
+
+    class SearchClient:
+        async def search(self, *_args, **_kwargs):
+            nonlocal attempts
+            attempts += 1
+            raise httpx.HTTPStatusError(
+                "temporarily unavailable",
+                request=request,
+                response=httpx.Response(503, request=request),
+            )
+
+    async def no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(pipeline.asyncio, "sleep", no_wait)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(
+            _search_context_with_retry(
+                SearchClient(),
+                "Coffee",
+                count=10,
+                search_lang="vi",
+            )
+        )
+    assert attempts == BRAVE_SEARCH_RETRY_ATTEMPTS
+
+
+def test_brave_search_asset_returns_partial_success_for_one_place(monkeypatch):
+    from dags_pipelines import geo_places_pipeline as pipeline
+
+    context = MagicMock()
+    cursor = MagicMock()
+    cursor.__enter__.return_value = cursor
+    cursor.fetchall.return_value = [
+        {
+            "id": "00000000-0000-7000-8000-000000000001",
+            "name": "Coffee Coco",
+            "address": "Test address",
+            "category": "Coffee",
+            "latitude": 10.75,
+            "longitude": 106.62,
+        }
+    ]
+
+    @contextmanager
+    def pg_connect():
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        yield connection
+
+    pg = MagicMock()
+    pg.connect.side_effect = pg_connect
+
+    request = httpx.Request("GET", "https://api.search.brave.com/test")
+
+    class FailingContextClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def search(self, *_args, **_kwargs):
+            raise httpx.HTTPStatusError(
+                "temporarily unavailable",
+                request=request,
+                response=httpx.Response(503, request=request),
+            )
+
+    brave = MagicMock()
+    brave.build_context_client.return_value = FailingContextClient()
+    brave.build_client.return_value = MagicMock()
+    ai = MagicMock()
+    ai.build_client.return_value = MagicMock()
+
+    async def no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(pipeline.asyncio, "sleep", no_wait)
+
+    result = pipeline.process_brave_search.op.compute_fn.decorated_fn(
+        context,
+        pipeline.BraveSearchConfig(
+            count=10,
+            search_lang="vi",
+            refresh_days=90,
+        ),
+        brave,
+        ai,
+        pg,
+    )
+
+    assert result.metadata["failed"] == 1
+    assert result.metadata["failed_places"] == ["Coffee Coco"]
+    assert result.metadata["sources"] == 0
+
+
+def test_knowledge_asset_returns_partial_success_for_one_place(monkeypatch):
+    from dags_pipelines import geo_places_pipeline as pipeline
+
+    context = MagicMock()
+    cursor = MagicMock()
+    cursor.__enter__.return_value = cursor
+    cursor.fetchall.return_value = [
+        {
+            "id": "00000000-0000-7000-8000-000000000001",
+            "name": "Coffee Coco",
+            "address": "Test address",
+        }
+    ]
+
+    @contextmanager
+    def pg_connect():
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        yield connection
+
+    pg = MagicMock()
+    pg.connect.side_effect = pg_connect
+
+    monkeypatch.setattr(
+        pipeline.PlaceEnricher,
+        "enrich",
+        Mock(side_effect=RuntimeError("provider unavailable")),
+    )
+    ai = MagicMock()
+    ai.build_client.return_value = MagicMock()
+
+    result = process_knowledge.op.compute_fn.decorated_fn(
+        context,
+        KnowledgeEnrichmentConfig(max_tokens=5000, overlap_tokens=200),
+        ai,
+        pg,
+    )
+
+    assert result.metadata["failed"] == 1
+    assert result.metadata["failed_places"] == ["Coffee Coco"]
+    assert result.metadata["enriched"] == 0
+
+
+def test_brave_place_search_retries_transient_http_status(monkeypatch):
+    from dags_pipelines import geo_places_pipeline as pipeline
+
+    response = requests.Response()
+    response.status_code = 429
+    client = Mock()
+    client.search.side_effect = [
+        requests.HTTPError("rate limited", response=response),
+        {"results": [{"title": "Coffee Coco"}]},
+    ]
+
+    monkeypatch.setattr(pipeline.time, "sleep", lambda _delay: None)
+
+    result = _search_places_with_retry(client, "Coffee Coco", count=5)
+
+    assert result == {"results": [{"title": "Coffee Coco"}]}
+    assert client.search.call_count == 2
 
 
 def test_brave_search_repository_persists_each_source_and_snippet():

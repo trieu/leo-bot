@@ -1899,6 +1899,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
+    dom_helper_declaration = dashboard_js.index(
+        "const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom)"
+    )
+    logout_csrf_use = dashboard_js.index('$("admin-logout-csrf")')
+    assert dom_helper_declaration >= 0
+    assert dom_helper_declaration < logout_csrf_use
     assert "Handlebars.templates" in dashboard_js
     assert "Handlebars.compile" not in dashboard_js
     assert "/resources/js/admin/templates.precompiled.js" in response.text

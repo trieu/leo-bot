@@ -70,6 +70,7 @@
       const i18n = window.LeoDashboardI18n;
       const texts = i18n.texts;
       const valueTexts = i18n.valueTexts;
+      const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
 
       function storedLanguage() {
         try {
@@ -248,7 +249,6 @@
         ["Super Admin", "CEO / Executive"].includes(state.role);
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
-      const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
       const dashboardTemplates = new Map();
       const dashboardTemplate = (name) => {
         if (dashboardTemplates.has(name)) return dashboardTemplates.get(name);
