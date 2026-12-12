@@ -496,12 +496,24 @@ def test_brave_search_repository_persists_each_source_and_snippet():
     )
 
     assert (sources, chunks) == (2, 3)
-    assert cursor.execute.call_count == 3
-    source_insert = cursor.execute.call_args_list[1].args[1]
+    execute_calls = cursor.execute.call_args_list
+    source_inserts = [
+        call.args[1]
+        for call in execute_calls
+        if "INSERT INTO knowledge_sources" in call.args[0]
+    ]
+    chunk_deletes = [
+        call.args[1]
+        for call in execute_calls
+        if "DELETE FROM knowledge_chunks" in call.args[0]
+    ]
+    assert len(source_inserts) == 2
+    assert len(chunk_deletes) == 2
+    source_insert = source_inserts[0]
     assert isinstance(source_insert[0], str)
     assert source_insert[4] == "ARCHDIOCESE OF SAIGON"
     assert source_insert[5] == "https://saigonarchdiocese.net/parish/nghia-hoa-646"
-    assert cursor.execute.call_args_list[2].args[1][4] == "Nghia Hoa Church"
+    assert source_inserts[1][4] == "Nghia Hoa Church"
     chunk_rows = [
         row
         for call in cursor.executemany.call_args_list
@@ -509,6 +521,11 @@ def test_brave_search_repository_persists_each_source_and_snippet():
     ]
     assert all(isinstance(row[0], str) and isinstance(row[1], str) for row in chunk_rows)
     assert all(row[1] == "global" for row in chunk_rows)
+    assert len({row[0] for row in chunk_rows}) == len(chunk_rows)
+    assert all(
+        "ON CONFLICT (tenant_id, id)" in call.args[0]
+        for call in cursor.executemany.call_args_list
+    )
     assert [row[3] for row in chunk_rows] == [
         "Nghĩa Hoà - Deanery of Chí Hoà",
         "Mass Schedule: Sunday at 04:30",

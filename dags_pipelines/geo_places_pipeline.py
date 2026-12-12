@@ -582,6 +582,10 @@ class BraveSearchRepository:
                     place.get("name"),
                 )
                 continue
+            cursor.execute(
+                DELETE_KNOWLEDGE_CHUNKS,
+                (self.TENANT_ID, str(source_id)),
+            )
 
             metadata = {
                 "geo_place_id": str(place_id),
@@ -620,7 +624,10 @@ class BraveSearchRepository:
                     )
                 chunk_rows.append(
                     (
-                        str(uuid5(source_id, str(sequence))),
+                        str(uuid5(
+                            source_id,
+                            f"{result_index}:{url}:{sequence}:{snippet}",
+                        )),
                         self.TENANT_ID,
                         str(source_id),
                         snippet,

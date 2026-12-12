@@ -77,6 +77,13 @@ INSERT INTO knowledge_chunks (
     id, tenant_id, source_id, content, embedding, chunk_sequence, metadata
 )
 VALUES (%s,%s,%s,%s,%s::vector,%s,%s)
+ON CONFLICT (tenant_id, id) DO UPDATE SET
+    source_id=EXCLUDED.source_id,
+    content=EXCLUDED.content,
+    embedding=EXCLUDED.embedding,
+    chunk_sequence=EXCLUDED.chunk_sequence,
+    metadata=EXCLUDED.metadata,
+    created_at=knowledge_chunks.created_at
 """
 
 SELECT_SEARCH_PLACES = """
