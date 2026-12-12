@@ -28,7 +28,10 @@ from leoai.enterprise.models import (
     default_executive_permissions,
     normalize_executive_permissions,
 )
-from leoai.enterprise.errors import TenantKnowledgeValidationError
+from leoai.enterprise.errors import (
+    TenantKnowledgePermissionError,
+    TenantKnowledgeValidationError,
+)
 from leoai.enterprise.cache import EnterpriseChatCache
 from leoai.enterprise.overview_cache import DashboardOverviewCache
 from leoai.enterprise.repository import (
@@ -1135,6 +1138,343 @@ def test_deterministic_profile_count_answer_uses_sql_rows():
     assert "**Lead:** 650" in answer
     assert "**Đối tác:** 0" in answer
     assert "**Tổng cộng:** 1,000" in answer
+
+
+@pytest.mark.asyncio
+async def test_sales_profile_mix_uses_tenant_wide_profile_analytics():
+    captured: dict[str, Any] = {}
+
+    class Embedding:
+        dimensions = 768
+
+        def encode(self, *_args, **_kwargs):
+            return SimpleNamespace(tolist=lambda: [1.0] + [0.0] * 767)
+
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            captured["role_names"] = role_names
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:Sales",
+                "resource_type": "tenant",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": None,
+                "role": "Sales",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query, *, source_ids=()
+        ):
+            return []
+
+        async def overview(self, tenant_id):
+            return SimpleNamespace(counts={})
+
+        async def enterprise_analytics(self, tenant_id, query):
+            captured["analytics_entity"] = query.data_entity
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [
+                    {"segment": "customer", "record_count": 327},
+                    {"segment": "lead", "record_count": 544},
+                    {"segment": "partner", "record_count": 59},
+                    {"segment": "employee", "record_count": 47},
+                    {"segment": "anonymous", "record_count": 36},
+                ],
+            }
+
+        async def search_enterprise_records(self, *_args, **_kwargs):
+            return []
+
+        async def customer_profiles(self, *_args, **_kwargs):
+            return {
+                "items": [],
+                "total": 1013,
+                "kind_counts": {},
+                "status_counts": {},
+                "has_next": False,
+            }
+
+    class Client:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError(
+                "deterministic Sales profile count answer should run"
+            )
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            return None
+
+        async def set(self, *_args):
+            return True
+
+        async def get_preferences(self, *_args):
+            return {}
+
+        async def set_preferences(self, *_args):
+            return True
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["CEO / Executive", "Sales"],
+        permissions=normalize_executive_permissions("CEO / Executive", None),
+    )
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        identity,
+        "Tóm tắt số lượng hồ sơ theo khách hàng, lead, đối tác, nhân viên và khách ẩn danh.",
+        "vi",
+        "profiles",
+        "Sales",
+        (),
+        "profile-mix",
+    )
+
+    assert captured["role_names"] == ("Sales",)
+    assert captured["analytics_entity"] == "customer_profile"
+    assert "**Khách hàng:** 327" in result.answer
+    assert "**Lead:** 544" in result.answer
+    assert "**Tổng cộng:** 1,013" in result.answer
+
+
+@pytest.mark.asyncio
+async def test_project_grant_does_not_unblock_tenant_profile_aggregates():
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:Sales",
+                "resource_type": "project",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": uuid4(),
+                "role": "Sales",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions("Sales", None),
+    )
+
+    service = EnterpriseChatService(repository=Repository())
+    assert not await service._has_unrestricted_tenant_grant(identity)
+
+
+@pytest.mark.asyncio
+async def test_tenant_grant_keeps_hr_analytics_within_role_permissions():
+    captured_entities: list[str] = []
+
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:HR",
+                "resource_type": "tenant",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": None,
+                "role": "HR",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+        async def overview(self, tenant_id):
+            return SimpleNamespace(counts={
+                "legal_entities": 5,
+                "customer_profiles": 100,
+                "surveys": 3,
+            })
+
+        async def enterprise_analytics(self, tenant_id, query):
+            captured_entities.append(query.data_entity)
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [],
+            }
+
+        async def executive_brief(self, tenant_id):
+            return None, []
+
+        async def investment_pipeline(self, tenant_id):
+            return []
+
+        async def project_performance(self, tenant_id):
+            return []
+
+        async def enterprise_metric_values(self, tenant_id):
+            return []
+
+        async def customer_profiles(self, *args, **kwargs):
+            return {
+                "items": [],
+                "total": 100,
+                "kind_counts": {"lead": 100},
+                "status_counts": {"active": 100},
+                "has_next": False,
+            }
+
+        async def enterprise_survey_summary(self, tenant_id):
+            return {
+                "surveys": [{
+                    "id": uuid4(),
+                    "name": "Employee pulse",
+                    "response_count": 10,
+                    "submitted_count": 8,
+                }],
+                "survey_count": 1,
+                "response_count": 10,
+                "submitted_count": 8,
+            }
+
+        async def search_enterprise_records(self, *args, **kwargs):
+            return []
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="hr@example.test",
+        roles=["HR"],
+        permissions=normalize_executive_permissions("HR", None),
+    )
+    loaded = await EnterpriseChatService(
+        repository=Repository()
+    )._load_agent_data(
+        identity,
+        "executive_overview",
+        ["overview"],
+    )
+
+    assert captured_entities == ["customer_survey_responses"]
+    assert loaded["overview"].counts == {"surveys": 3}
+    assert loaded["analytics"][0]["entity"] == "customer_survey_responses"
+    assert loaded["profiles"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "resource", "method_name"),
+    [
+        ("Sales", "metrics", "metric_related_reports"),
+        ("Legal & Compliance", "legal-entities", "legal_entity_relationships"),
+    ],
+)
+async def test_related_record_services_require_scoped_record_access(
+    role, resource, method_name
+):
+    record_id = uuid4()
+
+    class Repository:
+        async def get_record(self, tenant_id, requested_resource, requested_id):
+            assert tenant_id == "enterprise"
+            assert requested_resource == resource
+            assert requested_id == record_id
+            return {"id": record_id, "tenant_id": tenant_id}
+
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return []
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="user@example.test",
+        roles=[role],
+        permissions=normalize_executive_permissions(role, None),
+    )
+    service = TenantKnowledgeService(repository=Repository())
+
+    with pytest.raises(TenantKnowledgePermissionError):
+        await getattr(service, method_name)(identity, record_id)
+
+
+@pytest.mark.asyncio
+async def test_project_customer_profiles_require_profile_permission_before_query():
+    queried = False
+
+    class Repository:
+        async def project_customer_profiles(self, *args, **kwargs):
+            nonlocal queried
+            queried = True
+            return None
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="partner@example.test",
+        roles=["Business Partner"],
+        permissions=normalize_executive_permissions(
+            "Business Partner", None
+        ),
+    )
+
+    with pytest.raises(TenantKnowledgePermissionError):
+        await TenantKnowledgeService(
+            repository=Repository()
+        ).project_customer_profiles(identity, uuid4())
+
+    assert queried is False
+
+
+def test_profile_prompt_summary_excludes_personal_sample_rows():
+    summary = EnterpriseChatService._profile_prompt_summary({
+        "items": [{
+            "cdp_profile_id": "customer-secret-1",
+            "full_name": "Nguyen Secret",
+            "email": "secret@example.invalid",
+            "phone": "0900000001",
+            "profile_kind": "lead",
+            "profile_status": "active",
+            "project_name": "River Park",
+            "last_activity_at": datetime(2026, 12, 12, tzinfo=timezone.utc),
+            "metadata": {
+                "budget": "private",
+                "project_id": "private-project-id",
+            },
+        }],
+        "total": 1,
+        "kind_counts": {"lead": 1},
+        "status_counts": {"active": 1},
+        "data_scope": "tenant",
+    })
+
+    assert summary == {
+        "total": 1,
+        "authorized_record_count": 1,
+        "kind_counts": {"lead": 1},
+        "status_counts": {"active": 1},
+        "sample_size": 1,
+        "project_counts": {"River Park": 1},
+        "latest_activity_at": datetime(
+            2026, 12, 12, tzinfo=timezone.utc
+        ),
+        "counts_complete": True,
+        "data_scope": "tenant",
+    }
+    serialized = json.dumps(summary, default=str)
+    assert "Nguyen Secret" not in serialized
+    assert "secret@example.invalid" not in serialized
+    assert "customer-secret-1" not in serialized
 
 
 @pytest.mark.asyncio

@@ -86,6 +86,7 @@ from leoai.enterprise.models import (
     normalize_executive_role,
     KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
+    default_executive_permissions,
 )
 from leoai.enterprise.repository import TenantKnowledgeRepository
 from leoai.knowledge.documents import (
@@ -526,10 +527,14 @@ class TenantKnowledgeService:
     async def metric_related_reports(
         self, identity: TenantIdentity, metric_id: UUID
     ) -> list[dict[str, Any]]:
-        if await self.repository.get_record(
+        metric = await self.repository.get_record(
             _tenant(identity), "metrics", metric_id
-        ) is None:
+        )
+        if metric is None:
             raise TenantKnowledgeNotFoundError("Metric not found.")
+        await self._require_scoped_access(
+            identity, "metrics", "view", metric
+        )
         return [
             _row_dict(row)
             for row in await self.repository.metric_related_reports(
@@ -655,6 +660,9 @@ class TenantKnowledgeService:
         payload = _validate_model(
             KnowledgeSourceCreateRequest, request_values
         ).model_dump(mode="python")
+        await self._require_scoped_access(
+            identity, "knowledge-sources", "manage", payload
+        )
         source_id = uuid7()
         run_id = uuid7()
         checksum = hashlib.sha256(content).hexdigest()
@@ -886,6 +894,10 @@ class TenantKnowledgeService:
         search: str | None = None,
         profile_kind: str | None = None,
     ) -> ProjectCustomerProfilePage:
+        if not identity_can_access(identity, "customer-profiles"):
+            raise TenantKnowledgePermissionError(
+                "Customer profile access is required for project customers."
+            )
         result = await self.repository.project_customer_profiles(
             _tenant(identity),
             project_id,
@@ -1061,11 +1073,60 @@ class TenantKnowledgeService:
         identity: TenantIdentity,
         entity_id: UUID,
     ) -> LegalEntityRelationshipSummary:
+        entity = await self.repository.get_record(
+            _tenant(identity), "legal-entities", entity_id
+        )
+        if entity is None:
+            raise TenantKnowledgeNotFoundError("Legal entity not found.")
+        await self._require_scoped_access(
+            identity, "legal-entities", "view", entity
+        )
         result = await self.repository.legal_entity_relationships(
             _tenant(identity), entity_id
         )
         if result is None:
             raise TenantKnowledgeNotFoundError("Legal entity not found.")
+        if not self._tenant_wide(identity):
+            result = dict(result)
+            parent = result.get("parent")
+            result["parent"] = (
+                parent
+                if parent
+                and await self.access_policy.allows(
+                    identity, "legal-entities", "view", parent
+                )
+                else None
+            )
+            result["subsidiaries"] = await self._filter_scoped_records(
+                identity, "legal-entities", result.get("subsidiaries", [])
+            )
+            result["projects"] = await self._filter_scoped_records(
+                identity, "projects", result.get("projects", [])
+            )
+            result["opportunities"] = await self._filter_scoped_records(
+                identity, "opportunities", result.get("opportunities", [])
+            )
+            projects = result["projects"]
+            opportunities = result["opportunities"]
+            result["metrics"] = {
+                "subsidiary_count": len(result["subsidiaries"]),
+                "project_count": len(projects),
+                "unit_count": sum(
+                    int(row.get("unit_count") or 0) for row in projects
+                ),
+                "available_units": sum(
+                    int(row.get("available_units") or 0)
+                    for row in projects
+                ),
+                "sold_units": sum(
+                    int(row.get("sold_units") or 0) for row in projects
+                ),
+                "opportunity_count": len(opportunities),
+                "opportunity_value": float(sum(
+                    row.get("asking_price") or 0
+                    for row in opportunities
+                )),
+            }
         return LegalEntityRelationshipSummary.model_validate(result)
 
     async def transition_source(
@@ -1390,6 +1451,28 @@ class EnterpriseChatService:
     """Ground executive chat in tenant-scoped structured and vector evidence."""
     QUESTION_CATALOG = EXECUTIVE_QUESTION_CATALOG
     ROLE_QUESTION_PRIORITIES = EXECUTIVE_ROLE_QUESTION_PRIORITIES
+    ANALYTICS_ENTITY_VIEWS = {
+        "legal_entities": "legal-entities",
+        "real_estate_projects": "projects",
+        "real_estate_units": "units",
+        "investment_opportunities": "opportunities",
+        "investment_scenarios": "opportunities",
+        "business_metric_values": "metrics",
+        "customer_profile": "customer-profiles",
+        "sales_leads": "customer-profiles",
+        "customer_survey_responses": "surveys",
+    }
+    OVERVIEW_COUNT_VIEWS = {
+        "legal_entities": "legal-entities",
+        "projects": "projects",
+        "units": "units",
+        "active_units": "units",
+        "investment_opportunities": "opportunities",
+        "knowledge_sources": "knowledge-sources",
+        "knowledge_chunks": "knowledge-sources",
+        "customer_profiles": "customer-profiles",
+        "surveys": "surveys",
+    }
 
     def __init__(
         self,
@@ -1409,6 +1492,86 @@ class EnterpriseChatService:
             self.repository
         )
         self.access_policy = ScopedAccessPolicy(self.repository)
+
+    async def _has_unrestricted_tenant_grant(
+        self,
+        identity: TenantIdentity,
+    ) -> bool:
+        if identity_has_tenant_wide_scope(identity):
+            return True
+        # A record grant can authorize rows, but only a tenant grant may
+        # authorize aggregates that cannot be filtered after execution.
+        for grant in await self.access_policy.grants(identity):
+            if (
+                grant.resource_type == "tenant"
+                and not any((
+                    grant.resource_id,
+                    grant.resource_key,
+                    grant.legal_entity_code,
+                    grant.project_id,
+                ))
+                and bool(
+                    set(grant.permissions).intersection({"view", "read"})
+                )
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _profile_prompt_summary(
+        profiles: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        items = profiles.get("items")
+        rows = items if isinstance(items, list) else []
+        data_scope = str(profiles.get("data_scope") or "authorized_records")
+        counts_complete = data_scope == "tenant"
+        kind_counts = {
+            str(kind): int(count)
+            for kind, count in (profiles.get("kind_counts") or {}).items()
+            if isinstance(count, int)
+        }
+        status_counts = {
+            str(status): int(count)
+            for status, count in (profiles.get("status_counts") or {}).items()
+            if isinstance(count, int)
+        }
+        if not kind_counts:
+            for row in rows:
+                if isinstance(row, Mapping) and row.get("profile_kind"):
+                    kind = str(row["profile_kind"])
+                    kind_counts[kind] = kind_counts.get(kind, 0) + 1
+        if not status_counts:
+            for row in rows:
+                if isinstance(row, Mapping) and row.get("profile_status"):
+                    status = str(row["profile_status"])
+                    status_counts[status] = status_counts.get(status, 0) + 1
+        project_counts: dict[str, int] = {}
+        activity_values = []
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            project_name = row.get("project_name")
+            if project_name:
+                name = str(project_name)
+                project_counts[name] = project_counts.get(name, 0) + 1
+            activity = row.get("last_activity_at") or row.get("updated_at")
+            if activity is not None:
+                activity_values.append(activity)
+        return {
+            "total": (
+                int(profiles.get("total") or 0)
+                if counts_complete
+                else None
+            ),
+            "authorized_record_count": len(rows),
+            "kind_counts": kind_counts,
+            "status_counts": status_counts,
+            "sample_size": len(rows),
+            "project_counts": project_counts,
+            "latest_activity_at": max(activity_values) if activity_values else None,
+            "counts_complete": counts_complete,
+            "data_scope": data_scope,
+        }
 
     async def answer(
         self,
@@ -1468,6 +1631,17 @@ class EnterpriseChatService:
                     if role in available_roles
                 ),
             )
+        # Collapse multi-role principals to the explicitly active role so cache,
+        # permissions, grants, and retrieved facts describe the same authority.
+        active_permissions = (
+            default_executive_permissions(active_role)
+            if len(available_roles) > 1
+            else identity.permissions
+        )
+        active_identity = identity.model_copy(update={
+            "roles": [active_role],
+            "permissions": active_permissions,
+        })
         selected_agent = self._resolve_agent_type(clean_question, agent_type)
         if question_id:
             question_domain = self._question_domain(question_id)
@@ -1485,7 +1659,7 @@ class EnterpriseChatService:
         })
         document_scoped = bool(selected_source_ids) and question_id is None
         if not identity_can_access(
-            identity, ENTERPRISE_AGENT_CONFIG[selected_agent]["view"]
+            active_identity, ENTERPRISE_AGENT_CONFIG[selected_agent]["view"]
         ):
             raise TenantKnowledgeValidationError(
                 f"The {active_role} role cannot access this executive question."
@@ -1499,10 +1673,11 @@ class EnterpriseChatService:
             "source_ids": selected_source_ids,
             "question_id": question_id,
             "roles": [active_role] if active_role else sorted(identity.roles),
-            "permissions": identity.permissions,
+            "permissions": active_identity.permissions,
         }
-        if not identity_has_tenant_wide_scope(identity):
-            grants = await self.access_policy.grants(identity)
+        tenant_scoped = await self._has_unrestricted_tenant_grant(active_identity)
+        if not tenant_scoped:
+            grants = await self.access_policy.grants(active_identity)
             cache_payload["scoped_grants"] = [
                 {
                     "id": str(grant.id),
@@ -1533,7 +1708,7 @@ class EnterpriseChatService:
                     response = EnterpriseChatResponse.model_validate(cached)
                     if question_id:
                         await self.record_question_use(
-                            identity, active_role, question_id
+                            active_identity, active_role, question_id
                         )
                     return response
                 except ValueError:
@@ -1553,7 +1728,7 @@ class EnterpriseChatService:
                 allowed_resources = {
                     resource
                     for resource in ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"]
-                    if identity_can_access(identity, resource)
+                    if identity_can_access(active_identity, resource)
                 }
                 entity_resolution = await self.entity_resolver.resolve(
                     tenant_id,
@@ -1561,18 +1736,18 @@ class EnterpriseChatService:
                     ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
                     allowed_resources,
                     include_knowledge_sources=identity_can_access(
-                        identity, "knowledge-sources"
+                        active_identity, "knowledge-sources"
                     ),
                 )
-                if identity_can_access(identity, "knowledge-sources"):
+                if identity_can_access(active_identity, "knowledge-sources"):
                     related_source_ids = entity_resolution.knowledge_source_ids
             entity_resolution = await self._filter_entity_resolution(
-                identity, entity_resolution
+                active_identity, entity_resolution
             )
             related_source_ids = entity_resolution.knowledge_source_ids
             if selected_source_ids:
                 selected_source_ids = await self._authorized_source_ids(
-                    identity, selected_source_ids
+                    active_identity, selected_source_ids
                 )
             if (
                 len(selected_source_ids)
@@ -1587,7 +1762,7 @@ class EnterpriseChatService:
                 or related_source_ids
                 or (
                     []
-                    if identity_has_tenant_wide_scope(identity)
+                    if tenant_scoped
                     else ("00000000-0000-0000-0000-000000000000",)
                 )
             )
@@ -1618,7 +1793,7 @@ class EnterpriseChatService:
             agent_data: dict[str, Any] = {}
             if not document_scoped:
                 agent_data = await self._load_agent_data(
-                    identity,
+                    active_identity,
                     selected_agent,
                     terms,
                     question_id,
@@ -1674,10 +1849,6 @@ class EnterpriseChatService:
                     generated_at=datetime.now(timezone.utc),
                 ),
             )
-            if question_id:
-                await self.record_question_use(
-                    identity, active_role, question_id
-                )
             return response
 
         deterministic_answer = self._deterministic_analytics_answer(
@@ -1704,12 +1875,12 @@ class EnterpriseChatService:
             )
             if question_id:
                 await self.record_question_use(
-                    identity, active_role, question_id
+                    active_identity, active_role, question_id
                 )
             return response
 
         prompt = self._build_prompt(
-            identity,
+            active_identity,
             clean_question,
             language,
             selected_agent,
@@ -1743,17 +1914,14 @@ class EnterpriseChatService:
             answer = str(generated or "").strip()
             if (
                 self._looks_incomplete(answer)
-                or (
-                    document_scoped
-                    and not self._cites_evidence(answer, evidence)
-                )
+                or (evidence and not self._cites_evidence(answer, evidence))
             ):
                 recovery_prompt = (
                     prompt
                     + "\n\nRegenerate a complete, concise answer. Every substantive "
-                    "claim must cite at least one supplied selected-document "
-                    "reference, such as [E1]. Use no unsupported facts, and do not "
-                    "end mid-record or mid-sentence."
+                    "claim must cite a supplied evidence reference, such as [E1]. "
+                    "Use no unsupported facts, and do not end mid-record or "
+                    "mid-sentence."
                 )
                 recovery_kwargs = {
                     **generation_kwargs,
@@ -1778,9 +1946,9 @@ class EnterpriseChatService:
             raise TenantKnowledgeUnavailableError(
                 "Enterprise AI did not produce a complete answer."
             )
-        if document_scoped and not self._cites_evidence(answer, evidence):
+        if evidence and not self._cites_evidence(answer, evidence):
             raise TenantKnowledgeUnavailableError(
-                "Enterprise AI did not ground its answer in the selected documents."
+                "Enterprise AI did not ground its answer in the supplied evidence."
             )
         response = EnterpriseChatResponse(
             tenant_id=tenant_id,
@@ -1800,7 +1968,7 @@ class EnterpriseChatService:
         )
         if question_id:
             await self.record_question_use(
-                identity, active_role, question_id
+                active_identity, active_role, question_id
             )
         return persisted
 
@@ -1909,7 +2077,7 @@ class EnterpriseChatService:
                 "Executive question catalog references unknown agents: "
                 f"{sorted(unknown_domains)}."
             )
-        tenant_wide = identity_has_tenant_wide_scope(identity)
+        tenant_wide = await self._has_unrestricted_tenant_grant(identity)
         domains = {
             group["domain"]: group
             for group in self.QUESTION_CATALOG
@@ -2113,10 +2281,37 @@ class EnterpriseChatService:
             and entity_resolution.primary_entity.resource == "opportunities"
             and not entity_resolution.ambiguous
         ):
-            analytics_queries = self.data_query.compile(
-                " ".join(terms),
-                ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"],
-                EXECUTIVE_QUESTION_ANALYTICS.get(question_id, ()),
+            allowed_entities = [
+                entity
+                for entity in ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"]
+                if identity_can_access(
+                    identity,
+                    self.ANALYTICS_ENTITY_VIEWS[entity],
+                )
+            ]
+            requested_analytics = EXECUTIVE_QUESTION_ANALYTICS.get(
+                question_id, ()
+            )
+            allowed_query_keys = [
+                query_key
+                for query_key in requested_analytics
+                if (
+                    EnterpriseDataQuery.QUERY_ENTITIES[query_key]
+                    in allowed_entities
+                )
+            ]
+            analytics_queries = (
+                self.data_query.compile(
+                    " ".join(terms),
+                    allowed_entities,
+                    allowed_query_keys,
+                )
+                if allowed_entities
+                and (
+                    not requested_analytics
+                    or allowed_query_keys
+                )
+                else ()
             )
         analytics_runner = getattr(
             self.repository, "enterprise_analytics", None
@@ -2217,6 +2412,11 @@ class EnterpriseChatService:
                     analytics_queries, loaded.pop("analytics_queries")
                 )
             ]
+        tenant_scoped = await self._has_unrestricted_tenant_grant(identity)
+        if not tenant_scoped:
+            # Aggregate SQL is safe only when the identity has unrestricted
+            # tenant scope; row grants cannot post-filter an aggregate result.
+            loaded["analytics"] = []
         if not identity_has_tenant_wide_scope(identity):
             loaded["record_groups"] = [
                 await self._filter_chat_records(identity, resource, records)
@@ -2225,7 +2425,13 @@ class EnterpriseChatService:
                 )
             ]
             if loaded.get("overview"):
-                loaded["overview"].counts.clear()
+                for field in tuple(loaded["overview"].counts):
+                    required_view = self.OVERVIEW_COUNT_VIEWS.get(field)
+                    if (
+                        required_view is None
+                        or not identity_can_access(identity, required_view)
+                    ):
+                        loaded["overview"].counts.pop(field, None)
             for key, resource in (
                 ("investment_pipeline", "opportunities"),
                 ("project_performance", "projects"),
@@ -2233,7 +2439,6 @@ class EnterpriseChatService:
                 loaded[key] = await self._filter_chat_records(
                     identity, resource, loaded.get(key, [])
                 )
-            loaded["analytics"] = []
             if loaded.get("executive_brief"):
                 brief, actions = loaded["executive_brief"]
                 allowed_brief = (
@@ -2254,43 +2459,71 @@ class EnterpriseChatService:
             )
             profiles = loaded.get("profiles")
             if isinstance(profiles, Mapping):
-                profile_items = await self._filter_chat_records(
-                    identity,
-                    "customer-profiles",
-                    profiles.get("items", []),
-                )
-                loaded["profiles"] = {
-                    **profiles,
-                    "items": profile_items,
-                    "total": len(profile_items),
-                    "has_next": False,
-                    "kind_counts": {},
-                    "status_counts": {},
-                }
+                if not identity_can_access(identity, "customer-profiles"):
+                    loaded["profiles"] = None
+                elif (
+                    tenant_scoped
+                    and identity_can_access(identity, "customer-profiles")
+                ):
+                    loaded["profiles"] = {
+                        **profiles,
+                        "data_scope": "tenant",
+                    }
+                else:
+                    profile_items = await self._filter_chat_records(
+                        identity,
+                        "customer-profiles",
+                        profiles.get("items", []),
+                    )
+                    loaded["profiles"] = {
+                        **profiles,
+                        "items": profile_items,
+                        "total": len(profile_items),
+                        "has_next": False,
+                        "kind_counts": {},
+                        "status_counts": {},
+                        "data_scope": "authorized_records",
+                    }
             else:
                 loaded["profiles"] = None
             surveys = loaded.get("surveys")
             if isinstance(surveys, Mapping):
-                survey_items = await self._filter_chat_records(
-                    identity,
-                    "surveys",
-                    surveys.get("surveys", []),
-                )
-                loaded["surveys"] = {
-                    **surveys,
-                    "surveys": survey_items,
-                    "survey_count": len(survey_items),
-                    "response_count": sum(
-                        int(item.get("response_count") or 0)
-                        for item in survey_items
-                    ),
-                    "submitted_count": sum(
-                        int(item.get("submitted_count") or 0)
-                        for item in survey_items
-                    ),
-                }
+                if not identity_can_access(identity, "surveys"):
+                    loaded["surveys"] = None
+                elif tenant_scoped and identity_can_access(identity, "surveys"):
+                    loaded["surveys"] = surveys
+                else:
+                    survey_items = await self._filter_chat_records(
+                        identity,
+                        "surveys",
+                        surveys.get("surveys", []),
+                    )
+                    loaded["surveys"] = {
+                        **surveys,
+                        "surveys": survey_items,
+                        "survey_count": len(survey_items),
+                        "response_count": sum(
+                            int(item.get("response_count") or 0)
+                            for item in survey_items
+                        ),
+                        "submitted_count": sum(
+                            int(item.get("submitted_count") or 0)
+                            for item in survey_items
+                        ),
+                    }
             else:
                 loaded["surveys"] = None
+        profiles = loaded.get("profiles")
+        if isinstance(profiles, Mapping):
+            # The model receives aggregate profile metadata, never names,
+            # contacts, identifiers, or row samples that require separate UI access.
+            loaded["profiles"] = self._profile_prompt_summary({
+                **profiles,
+                "data_scope": profiles.get(
+                    "data_scope",
+                    "tenant" if tenant_scoped else "authorized_records",
+                ),
+            })
         return loaded
 
     async def _filter_chat_records(
@@ -2387,8 +2620,6 @@ class EnterpriseChatService:
         if not answer.strip():
             return False
         final_line = answer.rstrip().splitlines()[-1].strip()
-        if not final_line:
-            return False
         if final_line.count("**") % 2:
             return True
         if final_line.count("`") % 2:
@@ -2572,6 +2803,7 @@ Prefer a bounded executive summary over enumerating every retrieved record.
             source_uri: str | None = None,
             code_name: str | None = None,
             source_type: str | None = None,
+            data_quality: Mapping[str, Any] | None = None,
         ) -> None:
             reference = f"E{len(facts) + 1}"
             fact = {
@@ -2585,6 +2817,8 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                 fact["code_name"] = code_name
             if source_type is not None:
                 fact["source_type"] = source_type
+            if data_quality is not None:
+                fact["data_quality"] = dict(data_quality)
             facts.append(fact)
             serialized = json.dumps(content, ensure_ascii=False, default=str)
             evidence.append(
@@ -2667,6 +2901,9 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                     content={
                         "entity": report["entity"],
                         "rows": report["rows"],
+                        "row_count": len(report["rows"]),
+                        "aggregation_time": datetime.now(timezone.utc).isoformat(),
+                        "scope": "tenant aggregate",
                     },
                     resource=report["entity"],
                 )
@@ -2704,6 +2941,27 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                     if chunk.get("source_type") is not None
                     else None
                 ),
+                data_quality={
+                    "source_updated_at": chunk.get("updated_at"),
+                    "chunk_sequence": chunk.get("chunk_sequence"),
+                    "vector_distance": chunk.get("distance"),
+                    "lexical_score": chunk.get("lexical_score"),
+                    "embedding_seed": (
+                        (chunk.get("metadata") or {}).get("embedding_seed")
+                        if isinstance(chunk.get("metadata"), Mapping)
+                        else None
+                    ),
+                    "embedding_provider": (
+                        (chunk.get("metadata") or {}).get("embedding_provider")
+                        if isinstance(chunk.get("metadata"), Mapping)
+                        else None
+                    ),
+                    "embedding_model": (
+                        (chunk.get("metadata") or {}).get("embedding_model")
+                        if isinstance(chunk.get("metadata"), Mapping)
+                        else None
+                    ),
+                },
             )
         return facts, evidence
 

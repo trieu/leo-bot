@@ -261,6 +261,9 @@ def test_real_estate_seed_contains_twelve_role_specific_demo_users():
         assert role in seed
         assert f", {role_code}, 200," in seed
     assert "SELECT (count(*) = 12)::int" in seeding
+    assert "APP_ROLE_SQL_FILE" in seeding
+    assert 'LEOBOT_DB_APP_ROLE' in seeding
+    assert '-v DBNAME="$DATABASE_NAME"' in seeding
 
 
 def test_real_estate_seed_grants_scoped_chat_roles_explicit_tenant_scope():
@@ -318,6 +321,7 @@ def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
     script.write_text((ROOT / "start-seeding-data.sh").read_text())
     script.chmod(0o755)
     (project / ".env").write_text(
+        "LEOBOT_DEV_MODE=true\n"
         "PGSQL_DB_NAME=leo360\n"
         "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/leo360\n"
     )
@@ -381,3 +385,39 @@ else:
         str(project / "data_seeding/real_estate_seed_all_tables.sql"),
     ]
     assert "Real-estate demo seed applied and validated." in result.stdout
+
+
+def test_seeding_rejects_database_name_mismatch_before_reset(tmp_path):
+    project = tmp_path / "leo-bot"
+    (project / "sql_scripts").mkdir(parents=True)
+    (project / "data_seeding").mkdir()
+    (project / "env/bin").mkdir(parents=True)
+    (project / "env/bin/activate").write_text("")
+    fake_python = project / "env/bin/python"
+    fake_python.write_text("#!/bin/sh\nexit 0\n")
+    fake_python.chmod(0o755)
+    script = project / "start-seeding-data.sh"
+    script.write_text((ROOT / "start-seeding-data.sh").read_text())
+    script.chmod(0o755)
+    (project / ".env").write_text(
+        "LEOBOT_DEV_MODE=true\n"
+        "PGSQL_DB_NAME=leo360\n"
+        "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/another_db\n"
+    )
+    for relative in (
+        "sql_scripts/leo360_schema.sql",
+        "sql_scripts/sample_places.sql",
+        "data_seeding/real_estate_seed_all_tables.sql",
+    ):
+        (project / relative).write_text("-- test\n")
+
+    result = subprocess.run(
+        ["bash", str(script), "--drop-db-and-start-new", "yes", "--demo-real-estate"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode != 0
+    assert "does not match the database in PGSQL_DB_URL" in result.stderr
