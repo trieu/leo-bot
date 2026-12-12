@@ -90,6 +90,13 @@
       }
 
       const sessionId = document.body.dataset.sessionId;
+      const logoutCsrf = $("admin-logout-csrf");
+      const csrfMatch = document.cookie.match(
+        /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
+      );
+      if (logoutCsrf) {
+        logoutCsrf.value = csrfMatch ? decodeURIComponent(csrfMatch[1]) : "";
+      }
       const apiBase = "/api/v1/tenant-knowledge";
       const initialView = new URLSearchParams(location.search).get("view") || "overview";
       const userRoles = (document.body.dataset.userRoles || "")
@@ -445,8 +452,15 @@
       }
       const appendSession = (url) => {
         const parsed = new URL(url, location.origin);
-        if (sessionId && sessionId !== "development") parsed.searchParams.set("sid", sessionId);
+        if (document.body.dataset.development === "true" && sessionId
+            && sessionId !== "development") parsed.searchParams.set("sid", sessionId);
         return parsed.pathname + parsed.search;
+      };
+      const csrfToken = () => {
+        const match = document.cookie.match(
+          /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
+        );
+        return match ? decodeURIComponent(match[1]) : "";
       };
       async function api(path, options = {}) {
         const response = await fetch(appendSession(path), {
@@ -455,6 +469,9 @@
           headers: {
             "Accept": "application/json",
             "X-Dashboard-Role": state.role,
+            ...(["POST", "PUT", "PATCH", "DELETE"].includes(
+              String(options.method || "GET").toUpperCase()
+            ) ? {"X-CSRF-Token": csrfToken()} : {}),
             ...(options.body && !(options.body instanceof FormData)
               ? {"Content-Type":"application/json"} : {}),
             ...(options.headers || {})

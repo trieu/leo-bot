@@ -597,6 +597,10 @@ class TenantKnowledgeService:
         await self._require_scoped_access(
             identity, resource, "manage", existing
         )
+        proposed = {**_row_dict(existing), **payload}
+        await self._require_scoped_access(
+            identity, resource, "manage", proposed
+        )
         expected_version = payload.pop("expected_version", None)
         try:
             row = await self.repository.update_record(
@@ -982,6 +986,16 @@ class TenantKnowledgeService:
             "manage",
             current.get("profile", current),
         )
+        proposed_profile = {
+            **_row_dict(current.get("profile", current)),
+            **values,
+        }
+        await self._require_scoped_access(
+            identity,
+            "customer-profiles",
+            "manage",
+            proposed_profile,
+        )
         try:
             result = await self.repository.update_customer_profile(
                 _tenant(identity),
@@ -1157,6 +1171,15 @@ class TenantKnowledgeService:
                 raise TenantKnowledgeConflictError(
                     "The knowledge source changed after it was loaded."
                 )
+            if action == GovernanceAction.APPROVE:
+                if current.get("user_id") == identity.subject:
+                    raise TenantKnowledgeConflictError(
+                        "A knowledge source cannot be approved by its uploader."
+                    )
+                if not await unit.source_ingestion_ready(source_id):
+                    raise TenantKnowledgeConflictError(
+                        "Only successfully ingested sources can be approved."
+                    )
 
             next_state = self._next_source_state(
                 identity,
@@ -2804,6 +2827,7 @@ Prefer a bounded executive summary over enumerating every retrieved record.
             code_name: str | None = None,
             source_type: str | None = None,
             data_quality: Mapping[str, Any] | None = None,
+            lineage: Mapping[str, Any] | None = None,
         ) -> None:
             reference = f"E{len(facts) + 1}"
             fact = {
@@ -2832,6 +2856,7 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                     snippet=EnterpriseChatService._evidence_snippet(
                         kind, content, serialized
                     ),
+                    lineage=dict(lineage or {}),
                 )
             )
 
@@ -2944,6 +2969,9 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                 data_quality={
                     "source_updated_at": chunk.get("updated_at"),
                     "chunk_sequence": chunk.get("chunk_sequence"),
+                    "content_version": chunk.get("content_version"),
+                    "effective_from": chunk.get("effective_from"),
+                    "effective_until": chunk.get("effective_until"),
                     "vector_distance": chunk.get("distance"),
                     "lexical_score": chunk.get("lexical_score"),
                     "embedding_seed": (
@@ -2960,6 +2988,20 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                         (chunk.get("metadata") or {}).get("embedding_model")
                         if isinstance(chunk.get("metadata"), Mapping)
                         else None
+                    ),
+                },
+                lineage={
+                    "source_id": chunk.get("source_id"),
+                    "chunk_id": chunk.get("id"),
+                    "chunk_sequence": chunk.get("chunk_sequence"),
+                    "content_version": chunk.get("content_version"),
+                    "effective_from": chunk.get("effective_from"),
+                    "effective_until": chunk.get("effective_until"),
+                    "source_updated_at": chunk.get("updated_at"),
+                    "chunk_metadata": (
+                        dict(chunk["metadata"])
+                        if isinstance(chunk.get("metadata"), Mapping)
+                        else {}
                     ),
                 },
             )

@@ -1006,6 +1006,7 @@ def test_enterprise_chat_configuration_is_validated_json_package_data():
     assert document.version >= 1
     assert document.system_instruction.strip()
     assert document.document_instruction.strip()
+    assert "copy that value exactly" in document.document_instruction
     assert ENTERPRISE_CHAT_SYSTEM_INSTRUCTION == document.system_instruction
     assert len(ENTERPRISE_AGENT_CONFIG) == len(document.agents) == 9
     assert ENTERPRISE_AGENT_CONFIG["business_kpis"]["resources"] == ("metrics",)
@@ -1571,6 +1572,10 @@ async def test_governance_transition_is_tenant_scoped_and_audited():
                 "approved_at": values["approved_at"],
                 "updated_at": values["updated_at"],
             }
+
+        async def source_ingestion_ready(self, requested_source_id):
+            assert requested_source_id == source_id
+            return True
 
         async def append_audit_event(self, **values):
             captured["audits"].append(values)

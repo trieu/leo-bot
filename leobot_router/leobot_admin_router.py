@@ -4,6 +4,10 @@ import json
 import logging
 import secrets
 import asyncio
+import base64
+import hashlib
+import hmac
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import urllib3
 import httpx
 from pydantic import BaseModel, Field, field_validator
@@ -11,7 +15,16 @@ from psycopg import Error as PsycopgError
 from redis.exceptions import RedisError
 from uuid6 import uuid7
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, Query, Request, HTTPException, Header
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from fastapi_keycloak import FastAPIKeycloak
@@ -46,6 +59,11 @@ verify_ssl = os.getenv("KEYCLOAK_VERIFY_SSL", "true").lower() not in {"false", "
 admin_role = os.getenv("KEYCLOAK_ADMIN_ROLE", "leo-admin").strip() or "leo-admin"
 tenant_claim = os.getenv("KEYCLOAK_TENANT_CLAIM", "tenant_id").strip() or "tenant_id"
 admin_session_ttl_seconds = 30 * 60
+ADMIN_SESSION_COOKIE = "leobot_admin_session"
+ADMIN_CSRF_COOKIE = "leobot_admin_csrf"
+ADMIN_OAUTH_STATE_TTL_SECONDS = 600
+keycloak_client_id = os.getenv("KEYCLOAK_CLIENT_ID", "").strip()
+required_acr = os.getenv("KEYCLOAK_REQUIRED_ACR", "").strip()
 
 
 def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
@@ -99,11 +117,11 @@ if keycloak_enabled:
             # Fail fast if the secret is missing, as Keycloak will reject auth.
             raise ValueError("KEYCLOAK_CLIENT_SECRET is not set in environment.")
         # --- FIX END ---
-        
+
         # This lambda prevents the library from trying to get an admin token,
         # which we don't need for this simple OpenID Connect flow.
         FastAPIKeycloak._get_admin_token = lambda *_, **__: None
-        
+
         keycloak_openid = FastAPIKeycloak(
             server_url=os.getenv("KEYCLOAK_URL"),
             realm=os.getenv("KEYCLOAK_REALM"),
@@ -111,20 +129,20 @@ if keycloak_enabled:
             callback_uri=os.getenv("KEYCLOAK_CALLBACK_URL"),
             ssl_verification=verify_ssl,
             timeout=10,
-            
+
             # --- FIX ---
             # Pass the loaded secret to the constructor.
             # Setting this to None (as before) makes it a "public client"
             # and will cause a mismatch with Keycloak's settings.
             client_secret=client_secret,
             # --- END FIX ---
-            
+
             admin_client_secret=None,
         )
-        
+
         # Updated log message to reflect the correct client type
         logger.info("✅ Keycloak initialized (confidential client + Redis mode).")
-        
+
     except Exception as e:
         logger.exception(f"❌ Keycloak initialization failed: {e}")
 else:
@@ -136,11 +154,21 @@ else:
 def create_redis_session(user_info: dict, token: dict) -> str:
     """Store user info + token in Redis, return session ID."""
     session_id = f"sid:{uuid7()}"
+    now = int(time.time())
     data = json.dumps(
-        {"user": user_info, "token": token, "timestamp": int(time.time())}
+        {
+            "user": user_info,
+            "token": token,
+            "timestamp": now,
+            "issued_at": now,
+            "expires_at": now + admin_session_ttl_seconds,
+        }
     )
     REDIS_CLIENT.setex(session_id, admin_session_ttl_seconds, data)
-    logger.info(f"💾 Created Redis session {session_id} for {user_info.get('preferred_username')}")
+    logger.info(
+        "Created Redis admin session for %s",
+        user_info.get("preferred_username") or "unknown user",
+    )
     return session_id
 
 
@@ -149,8 +177,19 @@ def get_session_from_redis(session_id: str):
     data = REDIS_CLIENT.get(session_id)
     if not data:
         return None
-    REDIS_CLIENT.expire(session_id, admin_session_ttl_seconds)
-    return json.loads(data)
+    session = json.loads(data)
+    now = int(time.time())
+    issued_at = int(session.get("issued_at") or 0)
+    expires_at = int(session.get("expires_at") or 0)
+    if (
+        issued_at <= 0
+        or expires_at <= now
+        or expires_at - issued_at > admin_session_ttl_seconds
+    ):
+        REDIS_CLIENT.delete(session_id)
+        return None
+    REDIS_CLIENT.expire(session_id, max(1, expires_at - now))
+    return session
 
 
 def _session_id_from_headers(
@@ -164,6 +203,18 @@ def _session_id_from_headers(
     if separator and scheme.casefold() == "bearer" and token.strip():
         return token.strip()
     return None
+
+
+def _cookie_session_id(
+        sid: str | None,
+        authorization: str | None,
+        cookie_session_id: str | None,
+) -> str | None:
+    if cookie_session_id is not None and not isinstance(cookie_session_id, str):
+        cookie_session_id = None
+    if not LEOBOT_DEV_MODE:
+        return cookie_session_id
+    return _session_id_from_headers(sid, authorization)
 
 
 def _user_roles(user: dict) -> set[str]:
@@ -240,10 +291,11 @@ def _active_executive_permissions(
 def require_authenticated_admin(
     sid: str | None = Query(None),
     authorization: str | None = Header(None),
+    admin_session: str | None = Cookie(None, alias=ADMIN_SESSION_COOKIE),
 ) -> dict:
     """Require an authorized SSO user and return a tenant-bound principal."""
     if LEOBOT_DEV_MODE:
-        session_id = _session_id_from_headers(sid, authorization)
+        session_id = _cookie_session_id(sid, authorization, admin_session)
         if not session_id:
             raise HTTPException(status_code=401, detail="Admin login is required.")
         session = get_session_from_redis(session_id)
@@ -310,7 +362,7 @@ def require_authenticated_admin(
         }
     if keycloak_openid is None:
         raise HTTPException(status_code=503, detail="Admin SSO is not configured.")
-    session_id = _session_id_from_headers(sid, authorization)
+    session_id = _cookie_session_id(sid, authorization, admin_session)
     if not session_id:
         raise HTTPException(status_code=401, detail="Admin login is required.")
     session = get_session_from_redis(session_id)
@@ -358,6 +410,11 @@ def require_authenticated_admin(
             "realm_access": {"roles": [admin_role, refreshed["role"]]},
             "dashboard_permissions": refreshed["permissions"],
         }
+    else:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated SSO user is not provisioned.",
+        )
     return {
         "session_id": session_id,
         "user": user,
@@ -433,16 +490,13 @@ async def get_user_info_from_token(access_token: str) -> dict:
     userinfo_url = f"{server_url}/realms/{realm}/protocol/openid-connect/userinfo"
     headers = {"Authorization": f"Bearer {access_token}"}
 
-    logger.debug(f"[SSO] Fetching user info from: {userinfo_url}")
-    logger.debug(f"[SSO] Using access token prefix: {access_token[:20]}...")
+    logger.debug("[SSO] Fetching user info from Keycloak userinfo endpoint.")
 
     try:
         async with httpx.AsyncClient(verify=verify_ssl, timeout=10) as client:
             resp = await client.get(userinfo_url, headers=headers)
 
         logger.debug(f"[SSO] HTTP status: {resp.status_code}")
-        logger.debug(f"[SSO] Raw response: {resp.text}")
-
         if resp.status_code == 200:
             data = resp.json()
             logger.info(f"[SSO] ✅ Retrieved user info for: {data.get('preferred_username')}")
@@ -450,21 +504,134 @@ async def get_user_info_from_token(access_token: str) -> dict:
         elif resp.status_code == 401:
             logger.error(f"[SSO] ❌ Unauthorized: invalid or expired access token")
         else:
-            logger.error(f"[SSO] ❌ Unexpected response {resp.status_code}: {resp.text}")
+            logger.error("[SSO] Unexpected userinfo response %s.", resp.status_code)
         return {}
-
     except httpx.TimeoutException:
-        logger.exception("[SSO] ⏱️ Timeout while contacting Keycloak userinfo endpoint")
+        logger.exception("[SSO] Timeout while contacting Keycloak userinfo endpoint")
         return {}
-    except httpx.RequestError as e:
-        logger.exception(f"[SSO] 🌐 Network error: {e}")
+    except httpx.RequestError:
+        logger.exception("[SSO] Network error while contacting Keycloak userinfo")
         return {}
     except json.JSONDecodeError:
-        logger.exception("[SSO] 🧩 Failed to decode JSON from Keycloak response")
+        logger.exception("[SSO] Failed to decode Keycloak userinfo response")
         return {}
-    except Exception as e:
-        logger.exception(f"[SSO] ⚠️ Unexpected error while fetching user info: {e}")
+    except Exception:
+        logger.exception("[SSO] Unexpected Keycloak userinfo error")
         return {}
+
+def _sso_issuer() -> str:
+    return (
+        f"{os.environ['KEYCLOAK_URL'].rstrip('/')}/realms/"
+        f"{os.environ['KEYCLOAK_REALM']}"
+    )
+
+
+def _validate_oidc_claims(
+    token_value: str,
+    *,
+    expected_nonce: str | None = None,
+) -> dict:
+    if keycloak_openid is None:
+        raise ValueError("Keycloak is not initialized.")
+    claims = keycloak_openid._decode_token(
+        token=token_value,
+        audience=keycloak_client_id,
+        algorithms=keycloak_openid.algorithms,
+    )
+    if claims.get("iss") != _sso_issuer():
+        raise ValueError("Unexpected token issuer.")
+    audience = claims.get("aud")
+    audiences = audience if isinstance(audience, list) else [audience]
+    if keycloak_client_id not in audiences:
+        raise ValueError("Unexpected token audience.")
+    if expected_nonce is not None and claims.get("nonce") != expected_nonce:
+        raise ValueError("Unexpected token nonce.")
+    if required_acr:
+        methods = claims.get("amr")
+        method_references = methods if isinstance(methods, list) else []
+        if claims.get("acr") != required_acr and required_acr not in method_references:
+            raise ValueError("Required MFA assurance is missing.")
+    return claims
+
+
+def _pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _keycloak_login_uri(state: str, nonce: str, code_challenge: str) -> str:
+    if keycloak_openid is None:
+        raise RuntimeError("Keycloak is not initialized.")
+    parsed = urlsplit(keycloak_openid.login_uri)
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    query.update({
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    })
+    return urlunsplit(parsed._replace(query=urlencode(query)))
+
+
+def _consume_oauth_state(state: str) -> tuple[str, str]:
+    raw = REDIS_CLIENT.getdel(f"admin-oauth-state:{state}")
+    if not raw:
+        raise ValueError("Invalid or replayed OAuth state.")
+    try:
+        payload = json.loads(raw)
+        nonce = payload["nonce"]
+        code_verifier = payload["code_verifier"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        raise ValueError("Invalid OAuth state payload.") from None
+    if not isinstance(nonce, str) or not isinstance(code_verifier, str):
+        raise ValueError("Invalid OAuth state payload.")
+    return nonce, code_verifier
+
+
+async def _exchange_authorization_code(code: str, code_verifier: str) -> dict:
+    if keycloak_openid is None:
+        raise RuntimeError("Keycloak is not initialized.")
+    response = await asyncio.to_thread(
+        httpx.post,
+        keycloak_openid.token_uri,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data={
+            "client_id": keycloak_client_id,
+            "client_secret": os.environ["KEYCLOAK_CLIENT_SECRET"],
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": os.environ["KEYCLOAK_CALLBACK_URL"],
+            "code_verifier": code_verifier,
+        },
+        verify=verify_ssl,
+        timeout=10,
+    )
+    response.raise_for_status()
+    token = response.json()
+    if not isinstance(token, dict):
+        raise ValueError("Invalid token response.")
+    return token
+
+
+async def _revoke_sso_token(token: str) -> None:
+    if keycloak_openid is None:
+        return
+    try:
+        revoke_url = f"{_sso_issuer()}/protocol/openid-connect/revoke"
+        response = await asyncio.to_thread(
+            httpx.post,
+            revoke_url,
+            data={
+                "client_id": keycloak_client_id,
+                "client_secret": os.environ["KEYCLOAK_CLIENT_SECRET"],
+                "token": token,
+            },
+            verify=verify_ssl,
+            timeout=10,
+        )
+        response.raise_for_status()
+    except Exception:
+        logger.exception("SSO token revocation failed.")
 
 
 class DashboardLoginRequest(BaseModel):
@@ -700,7 +867,7 @@ async def is_ready():
 # ------------------------------------------------------------------------------
 if keycloak_openid:
 
-    
+
     @router.get("/_leoai/sso/error", response_class=HTMLResponse)
     async def sso_error(
         request: Request,
@@ -742,12 +909,29 @@ if keycloak_openid:
             "timestamp": int(time.time()),
         }
         return templates.TemplateResponse(request, "admin/sso_error.html", context, status_code=400)
-    
+
     @router.get("/_leoai/sso/login")
     async def login():
         """Redirect to Keycloak login page."""
-        return RedirectResponse(url=keycloak_openid.login_uri)
-    
+        state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        code_verifier = secrets.token_urlsafe(64)
+        REDIS_CLIENT.setex(
+            f"admin-oauth-state:{state}",
+            ADMIN_OAUTH_STATE_TTL_SECONDS,
+            json.dumps({
+                "nonce": nonce,
+                "code_verifier": code_verifier,
+            }),
+        )
+        return RedirectResponse(
+            url=_keycloak_login_uri(
+                state,
+                nonce,
+                _pkce_challenge(code_verifier),
+            )
+        )
+
 
     @router.get("/_leoai/sso/callback", response_class=HTMLResponse)
     async def sso_callback(
@@ -756,6 +940,7 @@ if keycloak_openid:
         session_state: str | None = Query(None),
         error: str | None = Query(None),
         error_description: str | None = Query(None),
+        state: str | None = Query(None),
         iss: str | None = Query(None),
         logout: str | None = Query(None),
     ):
@@ -763,7 +948,7 @@ if keycloak_openid:
         Handle Keycloak callback, store session in Redis, and redirect.
         Supports both successful and error responses from Keycloak.
         """
-        
+
         # 1. check logout first
         if logout == 'true':
             logger.error("[SSO] Logout OK!")
@@ -782,22 +967,30 @@ if keycloak_openid:
             )
 
         # 3. Validate required parameters
-        if not code or not session_state:
-            logger.error("[SSO] Missing required params in callback (code/session_state).")
+        if not code or not state:
+            logger.error("[SSO] Missing required callback parameters.")
             return RedirectResponse(
                 url="/_leoai/sso/error?error=invalid_grant&description=Missing+authorization+parameters",
                 status_code=303,
             )
-        
         try:
-            # 4. Exchange authorization code for token
-            token = keycloak_openid.exchange_authorization_code(
-                session_state=session_state, code=code
+            nonce, code_verifier = _consume_oauth_state(state)
+        except ValueError:
+            return RedirectResponse(
+                url="/_leoai/sso/error?error=invalid_grant&description=Invalid+state",
+                status_code=303,
             )
-            access_token = token.access_token
-            token_data = token.model_dump()
 
-            # 5. Retrieve user info
+        try:
+            token_data = await _exchange_authorization_code(code, code_verifier)
+            access_token = token_data.get("access_token")
+            id_token_value = token_data.get("id_token")
+            if not isinstance(access_token, str):
+                raise ValueError("Token response is missing access_token.")
+            access_claims = _validate_oidc_claims(access_token)
+            if isinstance(id_token_value, str):
+                _validate_oidc_claims(id_token_value, expected_nonce=nonce)
+
             user_info = await get_user_info_from_token(access_token)
             if not user_info:
                 logger.error("[SSO] Failed to fetch user info after successful token exchange.")
@@ -805,15 +998,38 @@ if keycloak_openid:
                     url="/_leoai/sso/error?error=userinfo_fetch_failed",
                     status_code=303,
                 )
+            if (
+                user_info.get("sub") != access_claims.get("sub")
+                or not isinstance(access_claims.get("sub"), str)
+            ):
+                return RedirectResponse(
+                    url="/_leoai/sso/error?error=invalid_grant&description=Subject+mismatch",
+                    status_code=303,
+                )
 
-            # 6. Create Redis session
             session_id = create_redis_session(user_info, token_data)
-
-            # 7. Redirect to admin
-            return RedirectResponse(
-                url=f"/admin?sid={session_id}&view=enterprise-chat",
+            csrf_token = secrets.token_urlsafe(32)
+            response = RedirectResponse(
+                url="/admin?view=enterprise-chat",
                 status_code=303,
             )
+            response.set_cookie(
+                ADMIN_SESSION_COOKIE,
+                session_id,
+                httponly=True,
+                secure=not LEOBOT_DEV_MODE,
+                samesite="lax",
+                max_age=admin_session_ttl_seconds,
+            )
+            response.set_cookie(
+                ADMIN_CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                secure=not LEOBOT_DEV_MODE,
+                samesite="lax",
+                max_age=admin_session_ttl_seconds,
+            )
+            return response
 
         except KeycloakError as e:
             logger.error(f"[SSO] Token exchange failed: {e}")
@@ -830,6 +1046,9 @@ if keycloak_openid:
         request: Request,
         sid: str = None,
         authorization: str = Header(None),
+        admin_session: str | None = Cookie(
+            None, alias=ADMIN_SESSION_COOKIE
+        ),
     ):
         """Render admin dashboard using Redis session."""
         if LEOBOT_DEV_MODE:
@@ -859,28 +1078,18 @@ if keycloak_openid:
                 )[1],
             }
             return _dashboard_response(request, context)
-        
-        # Allow session ID to be passed as a query param (after login)
-        # or as a Bearer token (for API calls)
-        session_id = sid or (authorization.split("Bearer ")[-1] if authorization else None)
-        
-        if not session_id:
-            # No session ID, must log in.
+
+        if not admin_session:
             return RedirectResponse(url="/_leoai/sso/login")
-
-        session_data = get_session_from_redis(session_id)
-        if not session_data:
-            # Session ID is invalid or expired.
-            return RedirectResponse(url="/_leoai/sso/login?expired=true")
-
-        user = session_data["user"]
-        if admin_role not in _user_roles(user):
-            raise HTTPException(status_code=403, detail="Admin role is required.")
-        if not isinstance(user.get(tenant_claim), str) or not user.get(tenant_claim, "").strip():
-            raise HTTPException(
-                status_code=403,
-                detail=f"Authenticated principal is missing required claim '{tenant_claim}'.",
+        try:
+            principal = require_authenticated_admin(
+                sid=None,
+                authorization=None,
+                admin_session=admin_session,
             )
+        except HTTPException:
+            return RedirectResponse(url="/_leoai/sso/login?expired=true")
+        user = principal["user"]
         context = {
             "request": request,
             "HOSTNAME": HOSTNAME,
@@ -891,18 +1100,12 @@ if keycloak_openid:
                 "email": user.get("email"),
                 "name": user.get("name"),
             },
-            # Pass the session ID to the template so it can be used for API calls
-            "session_id": session_id,
-            "tenant_id": user.get(tenant_claim),
-            "executive_roles": _dashboard_executive_roles({
-                "roles": sorted(_user_roles(user)),
-                "permissions": user.get("dashboard_permissions"),
-            }),
+            "session_id": "",
+            "tenant_id": principal["tenant_id"],
+            "executive_roles": _dashboard_executive_roles(principal),
             "user_permissions": normalize_executive_permissions(
                 _active_executive_role(
-                    {
-                        "roles": sorted(_user_roles(user)),
-                    },
+                    principal,
                     None,
                 ),
                 user.get("dashboard_permissions"),
@@ -921,21 +1124,37 @@ if keycloak_openid:
             "permissions": principal.get("permissions"),
         }
 
-    @router.get("/_leoai/sso/logout")
-    async def logout(request: Request, sid: str = None, authorization: str = Header(None)):
+    @router.post("/_leoai/sso/logout")
+    async def logout(
+        request: Request,
+        csrf_token: str = Form(...),
+        admin_session: str | None = Cookie(
+            None, alias=ADMIN_SESSION_COOKIE
+        ),
+        csrf_cookie: str | None = Cookie(
+            None, alias=ADMIN_CSRF_COOKIE
+        ),
+    ):
         """
         Invalidate Redis session AND logout from Keycloak (global SSO logout).
         """
-        session_id = sid or (authorization.split("Bearer ")[-1] if authorization else None)
+        if not admin_session or not csrf_cookie or not hmac.compare_digest(
+            csrf_token, csrf_cookie
+        ):
+            raise HTTPException(status_code=403, detail="Invalid CSRF token.")
+        session = get_session_from_redis(admin_session)
+        if session:
+            token_data = session.get("token") or {}
+            refresh_token = token_data.get("refresh_token")
+            if isinstance(refresh_token, str) and refresh_token:
+                await _revoke_sso_token(refresh_token)
         keycloak_url = os.getenv("KEYCLOAK_URL")
         realm = os.getenv("KEYCLOAK_REALM")
         client_id = os.getenv("KEYCLOAK_CLIENT_ID")
         logout_callback_url = os.getenv("KEYCLOAK_CALLBACK_URL") + "?logout=true"
 
         # 1. Clear local Redis session
-        if session_id:
-            REDIS_CLIENT.delete(session_id)
-            logger.info(f"🗑️ Session {session_id} invalidated locally.")
+        REDIS_CLIENT.delete(admin_session)
 
         # 2. Build Keycloak logout URL (end_session_endpoint)
         # Keycloak’s standard endpoint:
@@ -945,13 +1164,13 @@ if keycloak_openid:
             f"?client_id={client_id}&post_logout_redirect_uri={logout_callback_url}"
         )
 
-        # Optional: If you stored the user's refresh_token in Redis, send it for full revocation:
-        # logout_url += f"&refresh_token={refresh_token}"
-
         logger.info(f"🔒 Redirecting user to Keycloak logout at: {logout_url}")
 
         # 3. Redirect the browser to Keycloak for global logout
-        return RedirectResponse(url=logout_url, status_code=303)
+        response = RedirectResponse(url=logout_url, status_code=303)
+        response.delete_cookie(ADMIN_SESSION_COOKIE)
+        response.delete_cookie(ADMIN_CSRF_COOKIE)
+        return response
 
 
 

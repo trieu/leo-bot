@@ -732,6 +732,32 @@ class TenantKnowledgeUnitOfWork:
         row = result.mappings().one_or_none()
         return dict(row) if row else None
 
+    async def source_ingestion_ready(self, source_id: UUID) -> bool:
+        result = await self.session.execute(
+            select(
+                knowledge_sources.c.status,
+                func.count(knowledge_chunks.c.id).label("chunk_count"),
+            )
+            .outerjoin(
+                knowledge_chunks,
+                and_(
+                    knowledge_chunks.c.tenant_id == self.tenant_id,
+                    knowledge_chunks.c.source_id == source_id,
+                ),
+            )
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+            .group_by(knowledge_sources.c.status)
+        )
+        row = result.mappings().one_or_none()
+        return bool(
+            row
+            and row["status"] == "active"
+            and int(row["chunk_count"] or 0) > 0
+        )
+
     async def lock_record(
         self, resource: str, record_id: UUID
     ) -> Mapping[str, Any] | None:
@@ -2197,6 +2223,9 @@ class TenantKnowledgeRepository:
                         kc.content,
                         kc.chunk_sequence,
                         kc.metadata,
+                        ks.content_version,
+                        ks.effective_from,
+                        ks.effective_until,
                         ks.name AS source_name,
                         ks.code_name,
                         ks.source_type::text AS source_type,

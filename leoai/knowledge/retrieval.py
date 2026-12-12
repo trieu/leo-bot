@@ -389,6 +389,9 @@ class KnowledgeRetriever:
                 JOIN knowledge_sources AS ks
                   ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
                 WHERE ks.tenant_id = $1 AND ks.user_id = $2 AND ks.status = 'active'
+                  AND ks.approval_status = 'approved'
+                  AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+                  AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
                   AND kc.tenant_id = $1
                 ORDER BY kc.embedding <=> $3::vector
                 LIMIT $4;
@@ -452,6 +455,10 @@ class KnowledgeRetriever:
                 WHERE ks.tenant_id IN ($1, 'global')
                   AND kc.tenant_id = ks.tenant_id
                   AND ks.status = 'active'
+                  AND ks.approval_status = 'approved'
+                  AND ks.visibility_scope IN ('internal', 'partner', 'public')
+                  AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+                  AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
                   AND (
                       ($2 <> '' AND (
                           ks.metadata->>'geo_place_id' = $2

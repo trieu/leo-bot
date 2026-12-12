@@ -161,6 +161,8 @@ def test_processor_logs_knowledge_source_name_before_processing(
         Mock(return_value=prepared),
     )
     monkeypatch.setattr(pipeline, "_complete_ingestion", Mock())
+    remove_staged = Mock()
+    monkeypatch.setattr(pipeline, "remove_staged_upload", remove_staged)
     monkeypatch.setattr(pipeline, "_publish", Mock())
 
     with caplog.at_level(logging.INFO):
@@ -169,6 +171,7 @@ def test_processor_logs_knowledge_source_name_before_processing(
         ).run()
 
     assert result["chunk_count"] == 1
+    remove_staged.assert_called_once_with(config.staged_path)
     assert "Starting knowledge ingestion for source 'Financial Report.pdf'" in (
         caplog.text
     )

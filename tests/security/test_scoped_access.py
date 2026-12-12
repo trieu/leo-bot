@@ -137,7 +137,9 @@ async def test_record_owner_is_explicitly_scoped_to_the_authenticated_subject():
         "owner_subject": "sales@example.test",
     }
 
-    assert await policy.allows(identity(), "knowledge-sources", "view", record)
+    assert not await policy.allows(
+        identity(), "knowledge-sources", "view", record
+    )
     record["owner_subject"] = "other@example.test"
     assert not await policy.allows(
         identity(), "knowledge-sources", "view", record
@@ -202,6 +204,49 @@ async def test_role_group_grant_is_resolved_for_every_group_member():
 
 
 @pytest.mark.asyncio
+async def test_grant_role_must_match_active_department_role():
+    repository = GrantRepository()
+    project_id = uuid4()
+    repository.rows.append(grant(
+        principal_subject="role:Sales",
+        project_id=project_id,
+        role="Finance",
+    ))
+
+    assert not await ScopedAccessPolicy(repository).allows(
+        identity("Sales"),
+        "projects",
+        "view",
+        {"id": project_id},
+    )
+
+
+@pytest.mark.asyncio
+async def test_department_grant_matches_record_owner_unit():
+    repository = GrantRepository()
+    repository.rows.append(grant(
+        resource_type="department",
+        resource_id=None,
+        resource_key="Sales",
+        project_id=None,
+    ))
+    policy = ScopedAccessPolicy(repository)
+
+    assert await policy.allows(
+        identity("Sales"),
+        "projects",
+        "view",
+        {"id": uuid4(), "owner_unit": "Khối Kinh doanh"},
+    )
+    assert not await policy.allows(
+        identity("Sales"),
+        "projects",
+        "view",
+        {"id": uuid4(), "owner_unit": "Finance"},
+    )
+
+
+@pytest.mark.asyncio
 async def test_role_group_tenant_grant_authorizes_permitted_modules_only():
     repository = GrantRepository()
     repository.rows.append(grant(
@@ -229,7 +274,7 @@ async def test_role_group_tenant_grant_authorizes_permitted_modules_only():
 
 def test_grant_registry_rejects_unknown_actions_and_resource_types():
     with pytest.raises(ValueError, match="Unsupported scoped resource type"):
-        ScopedAccessPolicy.validate_grant("departments", ["read"])
+        ScopedAccessPolicy.validate_grant("unsupported", ["read"])
     with pytest.raises(ValueError, match="Unsupported grant permission"):
         ScopedAccessPolicy.validate_grant("project", ["delete"])
 

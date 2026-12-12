@@ -26,6 +26,7 @@ jobs:
       LEOBOT_DEV_MODE: "true"
       PGSQL_DB_URL: postgresql://postgres:test-only-security-password@127.0.0.1:5432/leo_security
       LEOBOT_RLS_TEST_DATABASE_URL: postgresql://postgres:test-only-security-password@127.0.0.1:5432/leo_security
+      LEOBOT_RLS_TEST_APP_ROLE: leo_app
       LEOBOT_RLS_TEST_APP_PASSWORD: local-random-test-role-secret
     steps:
       - uses: actions/checkout@v4

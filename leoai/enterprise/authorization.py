@@ -9,6 +9,7 @@ from leoai.enterprise.models import (
     ExecutiveRole,
     identity_can_access,
     normalize_executive_role,
+    RESPONSIBLE_TEAM_ALIASES,
 )
 
 
@@ -28,6 +29,7 @@ SUPPORTED_RESOURCE_TYPES = frozenset({
     "executive_brief",
     "project_performance",
     "investment_pipeline",
+    "department",
 })
 SUPPORTED_GRANT_PERMISSIONS = frozenset({
     "read",
@@ -67,6 +69,7 @@ RESOURCE_TYPE_ALIASES: dict[str, str] = {
     "project-performance": "project",
     "investment-pipeline": "opportunity",
     "tenant": "tenant",
+    "department": "department",
     "overview": "overview",
     "work-runs": "work_run",
     "work_run": "work_run",
@@ -202,11 +205,6 @@ class ScopedAccessPolicy:
         )
         if role in TENANT_WIDE_SCOPE_ROLES:
             return True
-        if record is not None and any(
-            record.get(field) == identity.subject
-            for field in ("owner_subject", "user_id", "principal_subject")
-        ):
-            return True
         try:
             expected_type = normalize_resource_type(resource)
         except ValueError:
@@ -214,10 +212,16 @@ class ScopedAccessPolicy:
         now = datetime.now(timezone.utc)
         for grant in await self.grants(identity):
             if (
-                grant.resource_type not in {"tenant", expected_type, "legal_entity", "project"}
+                grant.resource_type not in {
+                    "tenant", expected_type, "legal_entity", "project",
+                    "department",
+                }
                 or grant.valid_from > now
                 or (grant.valid_until is not None and grant.valid_until <= now)
             ):
+                continue
+            grant_role = normalize_executive_role(grant.role)
+            if grant_role is None or grant_role != role:
                 continue
             grant_actions = {
                 ACTION_ALIASES[item]
@@ -246,6 +250,19 @@ class ScopedAccessPolicy:
             ))
         metadata = record.get("metadata")
         metadata = metadata if isinstance(metadata, dict) else {}
+        if grant.resource_type == "department":
+            grant_department = normalize_executive_role(grant.resource_key or "")
+            record_owner = str(
+                record.get("owner_unit") or metadata.get("owner_unit") or ""
+            )
+            record_department = normalize_executive_role(
+                RESPONSIBLE_TEAM_ALIASES.get(record_owner, record_owner)
+            )
+            return bool(
+                grant_department
+                and record_department
+                and grant_department == record_department
+            )
         record_id = str(record.get("id") or record.get("cdp_profile_id") or "")
         record_identities = {
             value

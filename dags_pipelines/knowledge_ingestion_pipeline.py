@@ -20,7 +20,11 @@ from leoai.knowledge.models import (
     tokenized_chunk_text,
 )
 from leoai.infrastructure.database import DEFAULT_EMBED_DIM, validate_embedding
-from leoai.knowledge.documents import extract_uploaded_text, read_staged_upload
+from leoai.knowledge.documents import (
+    extract_uploaded_text,
+    read_staged_upload,
+    remove_staged_upload,
+)
 from leoai.knowledge.ingestion.events import publish_knowledge_ingestion_event
 
 logger = logging.getLogger(__name__)
@@ -496,6 +500,14 @@ class KnowledgeIngestionProcessor:
                 source_name,
                 len(prepared.chunks),
             )
+            try:
+                remove_staged_upload(self.config.staged_path)
+            except Exception:
+                logger.exception(
+                    "Unable to remove staged upload after successful ingestion "
+                    "for source %s",
+                    self.config.source_id,
+                )
             return {
                 "source_id": self.config.source_id,
                 "work_run_id": self.config.work_run_id,

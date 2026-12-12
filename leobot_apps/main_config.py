@@ -183,6 +183,19 @@ def _validate_database_url(value: str | None) -> None:
         )
 
 
+def _validate_keycloak_url(name: str, value: str) -> None:
+    parsed = urlparse(value)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"{name} must be an HTTPS URL without credentials.")
+
+
 def validate_runtime_config() -> None:
     if IS_PRODUCTION:
         database_url = os.getenv("PGSQL_DB_URL")
@@ -219,9 +232,21 @@ def validate_runtime_config() -> None:
             "KEYCLOAK_CLIENT_ID",
             "KEYCLOAK_CLIENT_SECRET",
             "KEYCLOAK_CALLBACK_URL",
+            "KEYCLOAK_REQUIRED_ACR",
         ):
             if not os.getenv(name, "").strip():
                 raise ValueError(f"{name} is required in production.")
+        _validate_keycloak_url("KEYCLOAK_URL", os.environ["KEYCLOAK_URL"])
+        _validate_keycloak_url(
+            "KEYCLOAK_CALLBACK_URL",
+            os.environ["KEYCLOAK_CALLBACK_URL"],
+        )
+        if os.getenv("KEYCLOAK_VERIFY_SSL", "true").strip().lower() in {
+            "false", "0", "no",
+        }:
+            raise ValueError(
+                "KEYCLOAK_VERIFY_SSL must remain enabled in production."
+            )
         basic_username = os.getenv("LEOBOT_BASIC_AUTH_USERNAME", "").strip()
         basic_password = os.getenv("LEOBOT_BASIC_AUTH_PASSWORD", "")
         if not basic_username or len(basic_password) < 16:

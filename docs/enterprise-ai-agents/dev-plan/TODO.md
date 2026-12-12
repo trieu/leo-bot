@@ -57,13 +57,18 @@ These are decisions, not implementation tasks; all are `Blocked` on the kanban.
 
 ### Verification
 
-- [ ] `VER-01` — Prove tenant isolation with the production app role.
-- [ ] `VER-02` — Verify department, legal-entity, and project authorization.
-- [ ] `VER-03` — Verify production SSO and session security.
+- [x] `VER-01` — Prove tenant isolation with the production app role.
+- [x] `VER-02` — Verify department, legal-entity, and project authorization.
+- [ ] `VER-03` — Verify production SSO and session security
+  (controls and automated failure tests complete; external Keycloak/MFA staging
+  validation remains).
 - [x] `VER-04` — Verify 30-day chat-history retention policy (read-time cutoff,
   startup/daily purge, cascade cleanup, and automated tests).
-- [ ] `VER-05` — Verify governed knowledge end-to-end.
-- [ ] `VER-06` — Verify operational readiness and recovery.
+- [x] `VER-05` — Verify governed knowledge end-to-end with real PDF/XLSX UAT.
+- [ ] `VER-06` — Verify operational readiness and recovery
+  (dependency readiness, startup checks, and a real isolated PostgreSQL restore
+  are verified; clean-host deployment, off-host recovery copy, application
+  rollback, and approved RPO/RTO still require an external drill).
 
 ### P0 — Release gates
 

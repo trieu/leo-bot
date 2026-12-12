@@ -266,6 +266,40 @@ def test_real_estate_seed_contains_twelve_role_specific_demo_users():
     assert '-v DBNAME="$DATABASE_NAME"' in seeding
 
 
+def test_keycloak_startup_rejects_missing_secret_file_and_placeholders(tmp_path):
+    script_dir = tmp_path / "dockers" / "keycloak"
+    script_dir.mkdir(parents=True)
+    script = script_dir / "start_keycloak.sh"
+    script.write_text(
+        (ROOT / "dockers/keycloak/start_keycloak.sh").read_text()
+    )
+    script.chmod(0o755)
+
+    missing = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert missing.returncode != 0
+    assert "copy keycloak.env.example" in missing.stderr
+
+    (script_dir / "keycloak.env").write_text(
+        "KC_BOOTSTRAP_ADMIN_USERNAME=admin\n"
+        "KC_BOOTSTRAP_ADMIN_PASSWORD=change-me\n"
+        "PG_USERNAME=postgres\n"
+        "PG_PASSWORD=change-me\n"
+    )
+    placeholder = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert placeholder.returncode != 0
+    assert "placeholder" in placeholder.stderr
+
+
 def test_real_estate_seed_grants_scoped_chat_roles_explicit_tenant_scope():
     seed = (ROOT / "data_seeding/real_estate_seed_all_tables.sql").read_text()
     expected_roles = (

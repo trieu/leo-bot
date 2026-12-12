@@ -438,12 +438,15 @@ KEYCLOAK_REALM=master
 KEYCLOAK_CLIENT_ID=leobot
 KEYCLOAK_CLIENT_SECRET=
 KEYCLOAK_CALLBACK_URL=https://leobot.example.com/_leoai/sso/callback
+KEYCLOAK_REQUIRED_ACR=mfa
 KEYCLOAK_VERIFY_SSL=true
 ```
 
 When `KEYCLOAK_ENABLED=true`, `KEYCLOAK_CLIENT_SECRET` is required. Use
 `KEYCLOAK_VERIFY_SSL=false` only for a local development Keycloak instance
-where certificate verification is intentionally unavailable.
+where certificate verification is intentionally unavailable. Production
+sessions use PKCE/state/nonce, validated issuer/audience/signature/expiry/MFA
+claims, HttpOnly cookies, CSRF tokens, absolute expiry and token revocation.
 
 #### Database, Redis, and channel integrations
 
@@ -1217,6 +1220,16 @@ env/bin/python -m pytest -q \
   tests/places/test_geo_place_events.py \
   tests/infrastructure/test_startup_sql.py
 node --test tests/browser/leocdp.chatbot.test.cjs
+```
+
+Real governed-knowledge UAT uses the running API, Dagster, PostgreSQL, and AI
+embedding provider. It generates one synthetic PDF and one XLSX, proves
+pre-approval denial, waits for ingestion, approves with a separate user,
+verifies exact cited values plus source/chunk/version lineage, checks a denied
+role, and confirms the governance audit event:
+
+```bash
+./scripts/verify_governed_knowledge_e2e.py
 ```
 
 Opt-in integration checks use rollback-only schemas and isolated Redis keys:

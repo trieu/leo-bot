@@ -1479,6 +1479,7 @@ class EnterpriseChatEvidence(BaseModel):
     record_id: str | None = None
     source_uri: str | None = None
     snippet: str = Field(max_length=500)
+    lineage: dict[str, Any] = Field(default_factory=dict)
 
 
 class EntityResolutionSummary(BaseModel):

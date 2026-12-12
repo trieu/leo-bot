@@ -574,7 +574,11 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> SurveyReport:
-        survey = await self.get_survey(identity, survey_id)
+        survey_row = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey_row is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey_row)
+        survey = SurveyDetail.model_validate(survey_row)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,
@@ -617,7 +621,10 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> dict[str, Any]:
-        await self.get_survey(identity, survey_id)
+        survey = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,
@@ -693,7 +700,10 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> dict[str, Any]:
-        await self.get_survey(identity, survey_id)
+        survey = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,

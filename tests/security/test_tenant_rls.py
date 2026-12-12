@@ -2,6 +2,7 @@ import os
 import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
+from uuid import UUID
 
 import pytest
 
@@ -43,6 +44,8 @@ def test_every_tenant_table_has_the_canonical_rls_policy():
     assert _tenant_tables() - _rls_tables() == set()
     assert "FORCE ROW LEVEL SECURITY" in SCHEMA
     assert "set_config(''app.tenant_id'', true)" not in SCHEMA
+    assert "ks.approval_status = 'approved'" in SCHEMA
+    assert "ks.visibility_scope = 'public'" in SCHEMA
 
 
 def test_authorization_tables_are_tenant_bound_and_grant_table_is_auditable():
@@ -92,10 +95,14 @@ def test_dedicated_app_role_cannot_cross_tenant_or_bypass_rls():
     parsed = urlsplit(dsn)
     assert parsed.username is not None
 
-    role_name = "leo_test_app"
+    role_name = os.environ.get("LEOBOT_RLS_TEST_APP_ROLE", "leo_test_app")
     role_password = os.environ.get(
         "LEOBOT_RLS_TEST_APP_PASSWORD", "local-random-test-role-secret"
     )
+    source_ids = {
+        "tenant-a": UUID("10000000-0000-7000-8000-000000000001"),
+        "tenant-b": UUID("20000000-0000-7000-8000-000000000001"),
+    }
     with psycopg.connect(dsn, autocommit=True) as admin:
         admin.execute(SCHEMA)
         admin.execute(
@@ -134,6 +141,47 @@ def test_dedicated_app_role_cannot_cross_tenant_or_bypass_rls():
             $$
             """
         )
+        for tenant, source_id in source_ids.items():
+            admin.execute(
+                """
+                INSERT INTO knowledge_sources (
+                    id, tenant_id, user_id, name, status, visibility_scope,
+                    approval_status, approved_by, approved_at
+                ) VALUES (
+                    %s, %s, %s, %s, 'active', 'internal',
+                    'approved', 'security-test', NOW()
+                )
+                ON CONFLICT (tenant_id, id) DO UPDATE SET status = 'active'
+                """,
+                (str(source_id), tenant, f"owner-{tenant}", f"Source {tenant}"),
+            )
+            admin.execute(
+                """
+                INSERT INTO knowledge_chunks (
+                    id, tenant_id, source_id, content, embedding,
+                    chunk_sequence
+                )
+                VALUES (
+                    %s, %s, %s, %s,
+                    ARRAY(
+                        SELECT 0.0::double precision
+                        FROM generate_series(1, 768)
+                    )::vector,
+                    0
+                )
+                ON CONFLICT (tenant_id, source_id, chunk_sequence) DO UPDATE
+                SET content = EXCLUDED.content
+                """,
+                (
+                    str(UUID(
+                        source_id.hex[:8]
+                        + "-0000-7000-8000-000000000002"
+                    )),
+                    tenant,
+                    str(source_id),
+                    f"Only {tenant}",
+                ),
+            )
         admin.execute(f'GRANT USAGE ON SCHEMA public TO "{role_name}"')
         admin.execute(
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES '
@@ -211,6 +259,31 @@ def test_dedicated_app_role_cannot_cross_tenant_or_bypass_rls():
                 ORDER BY name
                 """
             ).fetchall() == [("Approved shared catalogue",)]
+            assert connection.execute(
+                """
+                SELECT content
+                FROM knowledge_chunks
+                ORDER BY embedding <=> ARRAY(
+                    SELECT 0.0::double precision
+                    FROM generate_series(1, 768)
+                )::vector
+                """
+            ).fetchall() == [("Only tenant-a",)]
+            assert connection.execute(
+                """
+                SELECT name
+                FROM knowledge_sources
+                WHERE tenant_id = 'global'
+                ORDER BY name
+                """
+            ).fetchall() == [("Approved shared catalogue",)]
+            assert connection.execute(
+                """
+                UPDATE legal_entities
+                SET legal_name = 'cross-tenant'
+                WHERE tenant_id = 'tenant-b'
+                """
+            ).rowcount == 0
         with connection.transaction():
             assert connection.execute(
                 "SELECT count(*) FROM legal_entities"
@@ -222,5 +295,14 @@ def test_dedicated_app_role_cannot_cross_tenant_or_bypass_rls():
             assert connection.execute(
                 "SELECT tenant_id FROM legal_entities ORDER BY tenant_id"
             ).fetchall() == [("tenant-b",)]
+            assert connection.execute(
+                "SELECT content FROM knowledge_chunks ORDER BY content"
+            ).fetchall() == [("Only tenant-b",)]
+            assert connection.execute(
+                """
+                DELETE FROM legal_entities
+                WHERE tenant_id = 'tenant-a'
+                """
+            ).rowcount == 0
     finally:
         connection.close()

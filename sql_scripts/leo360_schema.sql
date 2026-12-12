@@ -2435,6 +2435,41 @@ SELECT enable_tenant_rls('weather_data', TRUE);
 SELECT enable_tenant_rls('knowledge_sources', TRUE);
 SELECT enable_tenant_rls('knowledge_chunks', TRUE);
 
+-- Global knowledge is not an implicit read-all escape hatch. Only governed,
+-- public, effective, active sources (and their chunks) may cross tenants.
+DROP POLICY IF EXISTS tenant_isolation ON knowledge_sources;
+CREATE POLICY tenant_isolation ON knowledge_sources
+USING (
+    tenant_id = current_setting('app.tenant_id', true)
+    OR (
+        tenant_id = 'global'
+        AND status = 'active'
+        AND approval_status = 'approved'
+        AND visibility_scope = 'public'
+        AND (effective_from IS NULL OR effective_from <= NOW())
+        AND (effective_until IS NULL OR effective_until >= NOW())
+    )
+)
+WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON knowledge_chunks;
+CREATE POLICY tenant_isolation ON knowledge_chunks
+USING (
+    tenant_id = current_setting('app.tenant_id', true)
+    OR EXISTS (
+        SELECT 1
+        FROM knowledge_sources AS ks
+        WHERE ks.tenant_id = 'global'
+          AND ks.id = knowledge_chunks.source_id
+          AND ks.status = 'active'
+          AND ks.approval_status = 'approved'
+          AND ks.visibility_scope = 'public'
+          AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+          AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+    )
+)
+WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+
 -- Prevent future application changes from accidentally exporting private data
 -- through the public views. These checks also document the public contract.
 DO $$

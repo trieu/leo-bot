@@ -9,7 +9,8 @@
 
     url(path) {
       const url = new URL(path, window.location.origin);
-      if (this.sessionId && this.sessionId !== "development") {
+      if (document.body.dataset.development === "true" && this.sessionId
+          && this.sessionId !== "development") {
         url.searchParams.set("sid", this.sessionId);
       }
       return `${url.pathname}${url.search}`;
@@ -22,6 +23,9 @@
         headers: {
           Accept: responseType === "text" ? "text/markdown" : "application/json",
           "X-Dashboard-Role": this.role,
+          ...(["POST", "PUT", "PATCH", "DELETE"].includes(
+            String(options.method || "GET").toUpperCase()
+          ) ? {"X-CSRF-Token": this.csrfToken()} : {}),
           ...(options.body && !(options.body instanceof FormData)
             ? {"Content-Type": "application/json"} : {}),
           ...(options.headers || {}),
@@ -34,6 +38,13 @@
         throw new Error(payload.detail || `Request failed (${response.status}).`);
       }
       return payload;
+    }
+
+    csrfToken() {
+      const match = document.cookie.match(
+        /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
+      );
+      return match ? decodeURIComponent(match[1]) : "";
     }
   }
 

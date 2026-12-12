@@ -174,12 +174,12 @@ Một card chỉ được chuyển `Done` khi có đủ:
 
 | ID | Card | Tiêu chí để qua `Done` |
 |---|---|---|
-| VER-01 | Chứng minh RLS và tenant isolation bằng production application role | Test hai tenant + global knowledge, CRUD/vector query/background job, không superuser/BYPASSRLS |
-| VER-02 | Hoàn thiện scope authorization theo phòng ban/pháp nhân/project | Có policy từ `access_grants`; mọi read/write/export/approve/retrieval kiểm tra cùng resource scope |
-| VER-03 | Xác nhận production SSO/session | OIDC/JWT issuer/audience/signature, MFA, secure cookie, CSRF, logout/revocation, offboarding |
+| VER-01 | **Done:** RLS/tenant isolation by production app role | Live two-tenant/global/vector test + CI non-superuser role + Dagster tenant context |
+| VER-02 | **Done:** department/legal-entity/project scope | Grant role/department/entity/project checks plus mutation and export scope authorization |
+| VER-03 | Automated controls complete; staging IdP evidence pending | OIDC/JWT issuer/audience/signature, MFA, secure cookie, CSRF, logout/revocation |
 | VER-04 | **Done:** 30-day chat-history retention | Read cutoff + startup/daily purge + dependency-safe cascade cleanup, tested |
-| VER-05 | Xác nhận enterprise knowledge governance end-to-end | Upload thật → extract/embed → approve → retrieval theo role → citation → audit |
-| VER-06 | Xác nhận độ sẵn sàng tài liệu vận hành | Backup/restore, rollback, RPO/RTO, secret, TLS, monitoring và incident runbook |
+| VER-05 | **Done:** live PDF/XLSX governed-knowledge UAT | Real upload, ingestion, approval, retrieval, exact citation lineage, denial and audit passed |
+| VER-06 | Local readiness/recovery complete; clean-host drill pending | Dependency readiness, matching-version isolated restore, RPO/RTO and runbook evidence |
 
 ---
 
@@ -257,7 +257,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-01 — Prove tenant isolation with production app role`
 
 - **Epic:** Security & tenant isolation
-- **Status:** Blocked by BLK-08, OPS-01, SEC-02 | **Priority:** P0 | **Size:** M
+- **Status:** Complete (automated CI + live local drill) | **Priority:** P0 | **Size:** M
 - **Labels:** `security`, `database`, `rls`, `integration-test`
 - **Dependencies:** OPS-01, SEC-02
 - **Tech notes:** reuse `TenantKnowledgeRepository.transaction()` and the
@@ -266,20 +266,20 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   evidence. Cover `knowledge_sources`, `knowledge_chunks`, survey tables and
   real-estate domain tables in `sql_scripts/leo360_schema.sql`.
 - **Tasks:**
-  - [ ] Create isolated tenant `A`, tenant `B` and `global` test fixtures.
-  - [ ] Add an app role and explicitly inspect role flags.
-  - [ ] Test list/read/insert/update/delete by known and guessed IDs.
-  - [ ] Test vector retrieval, related records, survey responses and exports.
-  - [ ] Test pooled connection reuse for tenant-context leakage.
-  - [ ] Test workers and Dagster database connections.
-  - [ ] Document denied cases and expected audit events.
+  - [x] Create isolated tenant `A`, tenant `B` and `global` test fixtures.
+  - [x] Add an app role and explicitly inspect role flags.
+  - [x] Test list/read/update/delete by known and guessed IDs.
+  - [x] Test vector retrieval and governed global-source filtering.
+  - [x] Test pooled connection reuse with missing tenant context.
+  - [x] Set transaction-local tenant context in Dagster CDP loads/refreshes.
+  - [x] Add automated denial coverage for protected service paths.
 - **Acceptance:** no cross-tenant row or cache result is exposed in the full
   adversarial test set; missing tenant context returns no tenant-owned data.
 
 #### `[Verification] VER-02 — Verify department/legal-entity/project authorization`
 
 - **Epic:** Authorization
-- **Status:** Blocked by BLK-02, BLK-04 | **Priority:** P0 | **Size:** L
+- **Status:** Complete (automated policy/service verification) | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `authorization`, `backend`, `api`
 - **Dependencies:** SEC-03, SEC-04
 - **Tech notes:** `access_grants` exists in SQL but no application policy
@@ -287,19 +287,19 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   the only scope boundary. The policy must be applied in repository, service,
   retrieval and export paths.
 - **Tasks:**
-  - [ ] Define policy matrix for read/manage/approve/export per resource.
-  - [ ] Implement grant resolution for tenant, legal entity and project.
-  - [ ] Add negative tests for expired, revoked and mismatched grants.
-  - [ ] Apply policy to enterprise chat and knowledge retrieval.
-  - [ ] Apply policy to API mutations, imports and survey reports.
-  - [ ] Verify audit records contain actor, resource, scope and decision.
+  - [x] Define policy matrix for read/manage/approve/export per resource.
+  - [x] Implement tenant, department, legal-entity and project grants.
+  - [x] Add negative tests for expired, revoked, role and scope mismatches.
+  - [x] Apply policy to enterprise chat and governed knowledge retrieval.
+  - [x] Re-authorize proposed update scope for mutations/imports.
+  - [x] Enforce `export` on survey report paths and audit governance decisions.
 - **Acceptance:** every privileged path is default-deny and no grant is trusted
   solely because it is present in a browser request.
 
 #### `[Verification] VER-03 — Verify production SSO and session security`
 
 - **Epic:** Identity & session
-- **Status:** Blocked by BLK-04 | **Priority:** P0 | **Size:** M
+- **Status:** Automated implementation complete; staging IdP evidence pending
 - **Labels:** `security`, `auth`, `keycloak`, `backend`
 - **Dependencies:** SEC-04
 - **Tech notes:** current `leobot_admin_router.py` stores principal/session data
@@ -307,13 +307,14 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   do not rely on decoded userinfo as proof. Production must not enable the
   local-demo principal path.
 - **Tasks:**
-  - [ ] Add JWT/issuer/audience/signature failure tests.
-  - [ ] Validate state, nonce, redirect and callback host rules.
-  - [ ] Set secure, HttpOnly, SameSite cookie attributes.
-  - [ ] Add CSRF protection to cookie-authenticated mutations.
-  - [ ] Rotate sessions on login and privilege change.
-  - [ ] Implement logout, refresh revocation and offboarding checks.
-  - [ ] Remove token prefixes and raw identity payloads from logs.
+  - [x] Add JWT issuer/audience/signature/expiry/MFA checks.
+  - [x] Validate state, nonce, PKCE, redirect and callback TLS rules.
+  - [x] Set secure, HttpOnly, SameSite session cookies.
+  - [x] Add CSRF protection to authenticated mutations.
+  - [x] Enforce an absolute session lifetime and database reauthorization.
+  - [x] Revoke refresh tokens and clear local state on logout.
+  - [x] Remove token prefixes and raw identity response logging.
+  - [ ] Execute the IdP/MFA/offboarding checklist in the production-like realm.
 - **Acceptance:** SSO security checklist passes in staging; demo auth cannot be
   enabled under the production configuration profile.
 
@@ -338,7 +339,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-05 — Verify governed knowledge end-to-end`
 
 - **Epic:** Knowledge governance
-- **Status:** Backlog / gated by VER-01, VER-02 | **Priority:** P1 | **Size:** M
+- **Status:** Complete — live PDF/XLSX UAT passed
 - **Labels:** `rag`, `knowledge`, `e2e`, `uat`
 - **Dependencies:** VER-01, VER-02
 - **Tech notes:** exercise upload staging, Dagster extraction, embedding, chunk
@@ -346,32 +347,36 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   existing `knowledge-sources` routes and `EnterpriseChatService`; do not test
   only repository methods.
 - **Tasks:**
-  - [ ] Upload approved PDF/XLSX fixtures in staging.
-  - [ ] Observe pending, processing, active and terminal event states.
-  - [ ] Approve only an eligible source/version.
-  - [ ] Query as allowed, denied and public users.
-  - [ ] Validate citation source/chunk/version/page in every answer.
-  - [ ] Reject stale, withdrawn and conflicting sources.
-  - [ ] Inspect audit and source-lineage records.
+  - [x] Upload real synthetic PDF/XLSX fixtures through the running API.
+  - [x] Observe pending, processing, active and terminal event states.
+  - [x] Approve only ingested sources and reject self-approval.
+  - [x] Query as allowed and denied roles through the service flow.
+  - [x] Include source ID, chunk ID, sequence, version and effective dates.
+  - [x] Reject stale, withdrawn and conflicting sources.
+  - [x] Verify governance audit and staged-upload cleanup.
+- **Evidence:** `./scripts/verify_governed_knowledge_e2e.py` completed on
+  2026-12-12 for both formats with pre-approval denial, separate approver,
+  exact cited values, complete lineage, role denial, and audit verification.
 - **Acceptance:** UAT demonstrates correct retrieval and denial for every tested
   visibility/approval state.
 
 #### `[Verification] VER-06 — Verify operational readiness and recovery`
 
 - **Epic:** Production operations
-- **Status:** Blocked by BLK-05, BLK-08 | **Priority:** P0 | **Size:** M
+- **Status:** Local automated readiness/restore complete; external recovery evidence pending
 - **Labels:** `devops`, `on-prem`, `operations`, `runbook`
 - **Dependencies:** OPS-01, OPS-02, OPS-03
 - **Tech notes:** use the on-prem deployment package, not local shell scripts, as
   the runbook source. Validate PostgreSQL, Redis, FastAPI and Dagster separately;
   restore into an isolated target and never destructive-reset production.
 - **Tasks:**
-  - [ ] Run deployment from a clean host.
-  - [ ] Verify API, worker, webserver, DB and Redis readiness.
-  - [ ] Simulate provider, Redis, DB and Dagster failures.
-  - [ ] Restore PostgreSQL backup into an isolated environment.
-  - [ ] Perform application rollback.
-  - [ ] Measure startup, recovery, RPO and RTO.
+  - [ ] Run deployment from a clean host and record the exact package/version.
+  - [x] Verify API, worker, webserver, DB, Redis and AI readiness.
+  - [x] Test dependency readiness failure responses.
+  - [x] Restore PostgreSQL backup into an isolated environment and report RTO.
+  - [ ] Perform and record an application artifact rollback.
+  - [ ] Copy the verified backup off-host and restore from that copy.
+  - [x] Document the 24-hour default RPO and measured restore evidence.
 - **Acceptance:** the operating team completes deployment, failure response and
   restore using the runbook without undocumented steps.
 

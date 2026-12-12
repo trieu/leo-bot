@@ -94,3 +94,53 @@ def test_non_development_mode_requires_sso_after_database_is_safe():
 
     assert result.returncode != 0
     assert "requires KEYCLOAK_ENABLED=true" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"KEYCLOAK_URL": "http://id.example.com"}, "must be an HTTPS URL"),
+        ({"KEYCLOAK_CALLBACK_URL": "https://admin.example.com/callback?x=1"},
+         "must be an HTTPS URL"),
+        ({"KEYCLOAK_VERIFY_SSL": "false"},
+         "must remain enabled"),
+    ],
+)
+def test_production_keycloak_security_requirements(updates, message):
+    environment = {
+        **os.environ,
+        "LEOBOT_DEV_MODE": "false",
+        "PGSQL_DB_URL": (
+            "postgresql://leo_app:generated-role-secret@db.example.com/leo360"
+        ),
+        "LEOBOT_DB_APP_ROLE": "leo_app",
+        "LEOBOT_DB_APP_PASSWORD": "generated-role-secret",
+        "CORS_ALLOWED_ORIGINS": "https://admin.example.com",
+        "KEYCLOAK_ENABLED": "true",
+        "KEYCLOAK_URL": "https://id.example.com",
+        "KEYCLOAK_REALM": "enterprise",
+        "KEYCLOAK_CLIENT_ID": "leo",
+        "KEYCLOAK_CLIENT_SECRET": "generated-secret",
+        "KEYCLOAK_CALLBACK_URL": "https://admin.example.com/sso/callback",
+        "KEYCLOAK_REQUIRED_ACR": "mfa",
+        "KEYCLOAK_VERIFY_SSL": "true",
+        "LEO_DATA_ENRICHMENT_KEY": "generated-secret",
+        "LEOBOT_BASIC_AUTH_USERNAME": "email-admin",
+        "LEOBOT_BASIC_AUTH_PASSWORD": "generated-basic-secret",
+        **updates,
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from leobot_apps.main_config import validate_runtime_config; "
+            "validate_runtime_config()",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode != 0
+    assert message in result.stderr

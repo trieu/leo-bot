@@ -21,6 +21,7 @@
 
 </head>
 <body data-session-id="{{ session_id }}"
+  data-development="{{ 'true' if LEOBOT_DEV_MODE else 'false' }}"
   data-active-role="{{ executive_roles[0] if executive_roles else 'CEO / Executive' }}"
   data-tenant-id="{{ tenant_id }}"
   data-user-roles="{{ executive_roles | join(',') }}"
