@@ -280,6 +280,13 @@ if [[ "$PYTHON_MINOR" != "3.12" ]]; then
 fi
 log INFO "Using Python ${PYTHON_MINOR}."
 
+# 5. Precompile admin Handlebars templates before starting web processes.
+log INFO "Precompiling admin dashboard templates."
+if ! python "$SCRIPT_DIR/scripts/precompile_admin_templates.py"; then
+  log ERROR "Failed to precompile admin dashboard templates."
+  exit 1
+fi
+
 # 5. Start Dagster (cluster mode, in the background)
 ensure_dagster
 

@@ -137,6 +137,19 @@
       }));
     }
 
+    async renderMath(body) {
+      if (!window.MathJax) return;
+      try {
+        if (window.MathJax.startup?.promise) {
+          await window.MathJax.startup.promise;
+        }
+        if (!window.MathJax.typesetPromise) return;
+        await window.MathJax.typesetPromise([body]);
+      } catch (error) {
+        console.warn("Unable to render enterprise chat mathematics.", error);
+      }
+    }
+
     agentLabel(agentType) {
       return this.t({
         executive_overview: "executiveOverview",
@@ -193,8 +206,16 @@
       const messages = this.dom.byId("enterprise-chat-messages");
       messages.classList.add("has-conversation");
       messages.appendChild(article);
-      if (role === "assistant") void this.renderMermaid(body);
-      messages.scrollTop = messages.scrollHeight;
+      if (role === "assistant") {
+        void Promise.allSettled([
+          this.renderMermaid(body),
+          this.renderMath(body),
+        ]).then(() => {
+          messages.scrollTop = messages.scrollHeight;
+        });
+      } else {
+        messages.scrollTop = messages.scrollHeight;
+      }
       return article;
     }
 

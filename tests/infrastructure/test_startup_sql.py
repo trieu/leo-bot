@@ -161,6 +161,10 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     execution = development.split("# EXECUTION FLOW", 1)[1]
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
+    assert execution.index("Precompiling admin dashboard templates.") < execution.index(
+        'uvicorn "${UVICORN_ARGS[@]}"'
+    )
+    assert "scripts/precompile_admin_templates.py" in development
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
 
 

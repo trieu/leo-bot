@@ -7582,6 +7582,19 @@ body.processing-jobs-active .content {
   text-underline-offset: 2px;
 }
 
+.enterprise-message-body mjx-container {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: baseline;
+}
+
+.enterprise-message-body mjx-container[display="true"] {
+  display: block;
+  margin: 0.55rem 0;
+  padding: 0.15rem 0;
+}
+
 .enterprise-message-body blockquote {
   margin: 0.65rem 0;
   padding: 0.35rem 0 0.35rem 0.75rem;

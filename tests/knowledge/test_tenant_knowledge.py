@@ -1915,6 +1915,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="dashboard-template-overview-stats"' in dashboard_templates
     assert 'id="dashboard-template-project-performance"' in dashboard_templates
     assert 'id="dashboard-template-knowledge-content-summary"' in dashboard_templates
+    assert "/resources/js/admin/mathjax-config.js" in response.text
+    assert "https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js" in response.text
+    enterprise_service_py = (
+        Path(__file__).parents[2]
+        / "leoai/enterprise/service.py"
+    ).read_text()
+    assert "MathJax-compatible LaTeX" in enterprise_service_py
+    assert "window.MathJax" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert '"$"' in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert "typesetPromise" in enterprise_chat_js
+    precompiled_templates = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/templates.precompiled.js"
+    ).read_text()
+    assert 'n["dashboard-template-knowledge-content-summary"]' in precompiled_templates
     assert response.text.index("handlebars@latest/dist/handlebars.runtime.min.js") < response.text.index(
         "/resources/js/admin/dashboard/app.js"
     )

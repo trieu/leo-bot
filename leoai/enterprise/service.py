@@ -2779,6 +2779,9 @@ claim with the relevant [E#] reference. If no relevant fact exists, say so and
 identify the data needed. Lead directly with the substantive answer and do not
 use generic or bilingual headings. Finish every paragraph, bullet, and table row.
 Prefer a bounded executive summary over enumerating every retrieved record.
+For calculations, use valid Markdown and MathJax-compatible LaTeX.
+Use $...$ for inline expressions and $$...$$ for display expressions.
+For example: Segment share: $\\frac{{544}}{{1013}} \\times 100 = 53.70\\%$.
 """
 
     @staticmethod
