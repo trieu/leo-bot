@@ -393,7 +393,20 @@
               ? this.state.role
               : undefined,
             source_ids: this.state.enterpriseKnowledge.documentScoped
-              ? [...this.state.enterpriseKnowledge.selectedIds]
+              ? this.state.enterpriseKnowledge.items
+                .filter(source =>
+                  source.kind === "document"
+                  && this.state.enterpriseKnowledge.selectedIds.has(String(source.id))
+                )
+                .map(source => source.id)
+              : undefined,
+            data_source_ids: this.state.enterpriseKnowledge.documentScoped
+              ? this.state.enterpriseKnowledge.items
+                .filter(source =>
+                  source.kind === "data"
+                  && this.state.enterpriseKnowledge.selectedIds.has(String(source.id))
+                )
+                .map(source => source.data_source_id)
               : undefined,
             question_id: questionId || undefined,
           }),

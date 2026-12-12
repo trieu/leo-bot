@@ -342,7 +342,7 @@
         LeoAdminDom.all("[data-current-user-role]").forEach(element => {
           element.textContent = state.role;
         });
-        const knowledgeChatAccess = canAccessView("knowledge-sources");
+        const knowledgeChatAccess = canAccessView("enterprise-chat");
         $("enterprise-source-toolbar").classList.toggle("d-none", !knowledgeChatAccess);
         $("enterprise-knowledge-summary-panel").classList.toggle("d-none", !knowledgeChatAccess);
         syncManagementControls();
@@ -511,7 +511,8 @@
         translate: t,
         escapeHtml,
         humanize,
-        canAccess: () => canAccessView("knowledge-sources"),
+        canAccess: () => canAccessView("enterprise-chat"),
+        canManage: () => canAccessView("knowledge-sources"),
       });
       const enterpriseSourceSubtitle = source => enterpriseSources.subtitle(source);
       const renderEnterpriseSourceSelection = () => enterpriseSources.renderSelection();
@@ -5702,11 +5703,7 @@
         $("enterprise-source-toggle").focus();
       });
       on("#enterprise-source-apply", "click", () => {
-        state.enterpriseKnowledge.selectedIds = new Set(
-          state.enterpriseKnowledge.draftIds
-        );
-        setEnterpriseSourcePicker(false);
-        renderEnterpriseSourceSelection();
+        enterpriseSources.apply();
         $("enterprise-chat-input").focus();
       });
       on("#enterprise-source-search", "input", renderEnterpriseSourcePicker);

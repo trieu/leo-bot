@@ -54,6 +54,7 @@ from leoai.enterprise.models import (
     CustomerProfileUpdateRequest,
     DataImportResult,
     EnterpriseAgentType,
+    EnterpriseDataSourceId,
     EnterpriseChatEvidence,
     EntityResolutionSummary,
     ExecutiveQuestionPreferences,
@@ -1509,6 +1510,68 @@ class EnterpriseChatService:
         "customer_profiles": "customer-profiles",
         "surveys": "surveys",
     }
+    DATA_SOURCE_CATALOG: dict[EnterpriseDataSourceId, dict[str, Any]] = {
+        "projects": {
+            "name": "Projects & Inventory",
+            "name_vi": "Dự án & Quỹ hàng",
+            "description": "Project records, lifecycle, performance and inventory",
+            "description_vi": "Hồ sơ dự án, vòng đời, hiệu suất và quỹ hàng",
+            "view": "projects",
+            "icon": "bi-buildings",
+            "entities": ("real_estate_projects",),
+            "resources": ("projects",),
+        },
+        "units": {
+            "name": "Unit inventory",
+            "name_vi": "Quỹ căn",
+            "description": "Available, held, reserved and sold units",
+            "description_vi": "Căn đang mở bán, giữ chỗ, đặt cọc và đã bán",
+            "view": "units",
+            "icon": "bi-houses",
+            "entities": ("real_estate_units",),
+            "resources": ("units",),
+        },
+        "investment_deals": {
+            "name": "Land & Investment Deals",
+            "name_vi": "Đất đai & Giao dịch đầu tư",
+            "description": "Land opportunities, scenarios and deal pipeline",
+            "description_vi": "Cơ hội quỹ đất, kịch bản và quy trình giao dịch",
+            "view": "opportunities",
+            "icon": "bi-bullseye",
+            "entities": ("investment_opportunities", "investment_scenarios"),
+            "resources": ("opportunities",),
+        },
+        "business_kpis": {
+            "name": "Business KPIs",
+            "name_vi": "KPI kinh doanh",
+            "description": "Targets, actuals, trends and operating metrics",
+            "description_vi": "Mục tiêu, thực tế, xu hướng và chỉ số vận hành",
+            "view": "metrics",
+            "icon": "bi-graph-up-arrow",
+            "entities": ("business_metric_values",),
+            "resources": ("metrics",),
+        },
+        "customer_profile": {
+            "name": "Customer Profile",
+            "name_vi": "Hồ sơ khách hàng",
+            "description": "Customer, lead and partner profile analytics",
+            "description_vi": "Phân tích hồ sơ khách hàng, lead và đối tác",
+            "view": "customer-profiles",
+            "icon": "bi-people",
+            "entities": ("customer_profile", "sales_leads"),
+            "resources": (),
+        },
+        "surveys": {
+            "name": "Surveys",
+            "name_vi": "Khảo sát",
+            "description": "Survey responses, completion and feedback",
+            "description_vi": "Phản hồi, tỷ lệ hoàn thành và góp ý khảo sát",
+            "view": "surveys",
+            "icon": "bi-ui-checks-grid",
+            "entities": ("customer_survey_responses",),
+            "resources": (),
+        },
+    }
 
     def __init__(
         self,
@@ -1618,6 +1681,7 @@ class EnterpriseChatService:
         executive_role: ExecutiveRole | None = None,
         source_ids: Sequence[UUID] = (),
         question_id: str | None = None,
+        data_source_ids: Sequence[EnterpriseDataSourceId] = (),
     ) -> EnterpriseChatResponse:
         tenant_id = _tenant(identity)
         clean_question = question.strip()
@@ -1693,7 +1757,26 @@ class EnterpriseChatService:
         selected_source_ids = sorted({
             str(source_id) for source_id in source_ids
         })
-        document_scoped = bool(selected_source_ids) and question_id is None
+        selected_data_source_ids = sorted(set(data_source_ids))
+        authorized_data_source_ids = {
+            source_id
+            for source_id, source in self.DATA_SOURCE_CATALOG.items()
+            if identity_can_access(active_identity, source["view"])
+        }
+        if (
+            set(selected_data_source_ids)
+            - authorized_data_source_ids
+        ):
+            raise TenantKnowledgePermissionError(
+                "One or more selected data sources are outside "
+                "the authenticated scope."
+            )
+        scoped = bool(selected_source_ids or selected_data_source_ids)
+        document_only = (
+            bool(selected_source_ids)
+            and not selected_data_source_ids
+            and question_id is None
+        )
         if not identity_can_access(
             active_identity, ENTERPRISE_AGENT_CONFIG[selected_agent]["view"]
         ):
@@ -1707,6 +1790,7 @@ class EnterpriseChatService:
             "agent_type": selected_agent,
             "subject": identity.subject,
             "source_ids": selected_source_ids,
+            "data_source_ids": selected_data_source_ids,
             "question_id": question_id,
             "roles": [active_role] if active_role else sorted(identity.roles),
             "permissions": active_identity.permissions,
@@ -1761,22 +1845,40 @@ class EnterpriseChatService:
         )
         related_source_ids: list[str] = []
         try:
-            if not document_scoped:
-                allowed_resources = {
+            scope_resources = (
+                tuple(
                     resource
                     for resource in ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"]
+                    if any(
+                        resource in self.DATA_SOURCE_CATALOG[source_id]["resources"]
+                        for source_id in selected_data_source_ids
+                    )
+                )
+                if scoped
+                else ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"]
+            )
+            if not document_only:
+                allowed_resources = {
+                    resource
+                    for resource in scope_resources
                     if identity_can_access(active_identity, resource)
                 }
                 entity_resolution = await self.entity_resolver.resolve(
                     tenant_id,
                     clean_question,
-                    ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                    scope_resources,
                     allowed_resources,
-                    include_knowledge_sources=identity_can_access(
-                        active_identity, "knowledge-sources"
+                    include_knowledge_sources=(
+                        not scoped
+                        and identity_can_access(
+                            active_identity, "knowledge-sources"
+                        )
                     ),
                 )
-                if identity_can_access(active_identity, "knowledge-sources"):
+                if (
+                    not scoped
+                    and identity_can_access(active_identity, "knowledge-sources")
+                ):
                     related_source_ids = entity_resolution.knowledge_source_ids
             entity_resolution = await self._filter_entity_resolution(
                 active_identity, entity_resolution
@@ -1805,36 +1907,44 @@ class EnterpriseChatService:
             )
             retrieval_query = (
                 self._retrieval_query(clean_question)
-                if document_scoped
+                if document_only
                 else entity_resolution.optimized_question
             )
-            embedding_model = self.embedding_model or get_embedding_model()
-            embedding = await asyncio.to_thread(
-                embedding_model.encode,
-                retrieval_query,
-                normalize_embeddings=True,
-            )
-            if getattr(embedding_model, "dimensions", DEFAULT_EMBED_DIM) != DEFAULT_EMBED_DIM:
-                raise TenantKnowledgeUnavailableError(
-                    f"Knowledge embeddings must use {DEFAULT_EMBED_DIM} dimensions."
+            chunks = []
+            if not scoped or selected_source_ids:
+                embedding_model = self.embedding_model or get_embedding_model()
+                embedding = await asyncio.to_thread(
+                    embedding_model.encode,
+                    retrieval_query,
+                    normalize_embeddings=True,
                 )
-            embedding_values = validate_embedding(embedding, DEFAULT_EMBED_DIM)
-            chunks = await self.repository.retrieve_enterprise_chunks(
-                tenant_id,
-                embedding_values,
-                retrieval_query,
-                source_ids=(
-                    scoped_source_ids
-                ),
-            )
+                if (
+                    getattr(
+                        embedding_model, "dimensions", DEFAULT_EMBED_DIM
+                    )
+                    != DEFAULT_EMBED_DIM
+                ):
+                    raise TenantKnowledgeUnavailableError(
+                        f"Knowledge embeddings must use {DEFAULT_EMBED_DIM} dimensions."
+                    )
+                embedding_values = validate_embedding(
+                    embedding, DEFAULT_EMBED_DIM
+                )
+                chunks = await self.repository.retrieve_enterprise_chunks(
+                    tenant_id,
+                    embedding_values,
+                    retrieval_query,
+                    source_ids=scoped_source_ids,
+                )
             agent_data: dict[str, Any] = {}
-            if not document_scoped:
+            if not document_only:
                 agent_data = await self._load_agent_data(
                     active_identity,
                     selected_agent,
                     terms,
                     question_id,
                     entity_resolution=entity_resolution,
+                    selected_data_source_ids=selected_data_source_ids,
                 )
         except TenantKnowledgePermissionError:
             raise
@@ -1860,7 +1970,7 @@ class EnterpriseChatService:
             and entity_resolution.primary_entity is not None
         ):
             primary_record_groups = self._primary_record_groups(
-                ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                agent_data["resources"],
                 agent_data["record_groups"],
                 entity_resolution,
             )
@@ -1868,23 +1978,26 @@ class EnterpriseChatService:
         facts, evidence = self._build_evidence(
             (
                 None
-                if document_scoped or entity_detail_question
+                if document_only or entity_detail_question
                 else agent_data["overview"].counts
             ),
             (
                 ()
-                if document_scoped
+                if document_only
                 else primary_record_groups
                 if entity_detail_question
                 else zip(
-                    ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                    agent_data.get(
+                        "resources",
+                        ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                    ),
                     agent_data["record_groups"],
                 )
             ),
             chunks,
             executive_brief=(
                 (None, [])
-                if entity_detail_question
+                if entity_detail_question or document_only
                 else agent_data.get("executive_brief", (None, []))
             ),
             investment_pipeline=(
@@ -1910,7 +2023,7 @@ class EnterpriseChatService:
                 [] if entity_detail_question else agent_data.get("analytics", [])
             ),
         )
-        if document_scoped and not chunks:
+        if scoped and not facts:
             answer = (
                 "Các nguồn kiến thức đã chọn không có nội dung có thể truy xuất "
                 "cho câu hỏi này."
@@ -1980,7 +2093,7 @@ class EnterpriseChatService:
             ENTERPRISE_CHAT_SYSTEM_INSTRUCTION
             + (
                 "\n\n" + ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION
-                if document_scoped
+                if document_only
                 else "\n\n"
                 + ENTERPRISE_AGENT_CONFIG[selected_agent]["instructions"]
             )
@@ -2328,9 +2441,32 @@ class EnterpriseChatService:
         terms: list[str],
         question_id: str | None = None,
         entity_resolution: EntityResolutionResult | None = None,
+        selected_data_source_ids: Sequence[EnterpriseDataSourceId] = (),
     ) -> dict[str, Any]:
         tenant_id = _tenant(identity)
-        resources = ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
+        configured_entities = set(
+            ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"]
+        )
+        selected_entities = set(configured_entities)
+        selected_resources = set(
+            ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
+        )
+        if selected_data_source_ids:
+            selected_entities = {
+                entity
+                for source_id in selected_data_source_ids
+                for entity in self.DATA_SOURCE_CATALOG[source_id]["entities"]
+            } & configured_entities
+            selected_resources = {
+                resource
+                for source_id in selected_data_source_ids
+                for resource in self.DATA_SOURCE_CATALOG[source_id]["resources"]
+            } & selected_resources
+        resources = tuple(
+            resource
+            for resource in ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
+            if resource in selected_resources
+        )
         limits = {
             "legal-entities": 25,
             "projects": 10,
@@ -2371,7 +2507,7 @@ class EnterpriseChatService:
         ):
             allowed_entities = [
                 entity
-                for entity in ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"]
+                for entity in selected_entities
                 if identity_can_access(
                     identity,
                     self.ANALYTICS_ENTITY_VIEWS[entity],
@@ -2412,55 +2548,68 @@ class EnterpriseChatService:
             names.append("analytics_queries")
         else:
             analytics_queries = ()
-        if agent_type in {"projects_inventory", "investment_deals", "business_kpis"}:
+        if not selected_data_source_ids and selected_entities & {
+            "real_estate_projects",
+            "real_estate_units",
+            "investment_opportunities",
+            "investment_scenarios",
+            "business_metric_values",
+        }:
             tasks.append(self.repository.executive_brief(tenant_id))
             names.append("executive_brief")
-        if agent_type == "projects_inventory":
+        if (
+            agent_type in {"projects_inventory", "executive_overview", "sales_project_performance"}
+            and selected_entities & {"real_estate_projects", "real_estate_units"}
+        ):
             tasks.append(self.repository.project_performance(tenant_id))
             names.append("project_performance")
-        elif agent_type == "investment_deals":
+        if (
+            agent_type in {"investment_deals", "executive_overview"}
+            and selected_entities & {
+                "investment_opportunities", "investment_scenarios"
+            }
+        ):
             tasks.append(self.repository.investment_pipeline(tenant_id))
             names.append("investment_pipeline")
-        elif agent_type == "business_kpis":
-            tasks.extend((
-                self.repository.project_performance(tenant_id),
-                self.repository.enterprise_metric_values(tenant_id),
-            ))
-            names.extend(("project_performance", "metric_values"))
-        elif agent_type == "profiles":
+        if (
+            agent_type in {
+                "business_kpis", "executive_overview",
+                "sales_project_performance",
+            }
+            and "business_metric_values" in selected_entities
+        ):
+            if "project_performance" not in names and "real_estate_projects" in selected_entities:
+                tasks.append(self.repository.project_performance(tenant_id))
+                names.append("project_performance")
+            tasks.append(self.repository.enterprise_metric_values(tenant_id))
+            names.append("metric_values")
+        if (
+            agent_type in {"profiles", "executive_overview"}
+            and selected_entities & {"customer_profile", "sales_leads"}
+        ):
             tasks.append(self.repository.customer_profiles(
                 tenant_id, page=1, page_size=12, search=None,
                 profile_kind=None, profile_status=None,
             ))
             names.append("profiles")
-        elif agent_type == "surveys":
+        if (
+            agent_type in {"surveys", "executive_overview"}
+            and "customer_survey_responses" in selected_entities
+        ):
             tasks.append(self.repository.enterprise_survey_summary(tenant_id))
             names.append("surveys")
-        elif agent_type == "executive_overview":
-            tasks.extend((
-                self.repository.executive_brief(tenant_id),
-                self.repository.investment_pipeline(tenant_id),
-                self.repository.project_performance(tenant_id),
-                self.repository.enterprise_metric_values(tenant_id),
-                self.repository.customer_profiles(
-                    tenant_id, page=1, page_size=6, search=None,
-                    profile_kind=None, profile_status=None,
-                ),
-                self.repository.enterprise_survey_summary(tenant_id),
-            ))
-            names.extend((
-                "executive_brief", "investment_pipeline", "project_performance",
-                "metric_values", "profiles", "surveys",
-            ))
-        elif agent_type == "sales_project_performance":
-            tasks.extend((
-                self.repository.executive_brief(tenant_id),
-                self.repository.project_performance(tenant_id),
-                self.repository.enterprise_metric_values(tenant_id),
-            ))
-            names.extend(("executive_brief", "project_performance", "metric_values"))
         values = await asyncio.gather(*tasks)
         loaded = dict(zip(names, values))
+        loaded["resources"] = resources
+        if selected_data_source_ids and loaded.get("overview"):
+            allowed_views = {
+                self.DATA_SOURCE_CATALOG[source_id]["view"]
+                for source_id in selected_data_source_ids
+            }
+            for field in tuple(loaded["overview"].counts):
+                required_view = self.OVERVIEW_COUNT_VIEWS.get(field)
+                if required_view not in allowed_views:
+                    loaded["overview"].counts.pop(field, None)
         if entity_resolution and entity_resolution.primary_entity:
             primary = entity_resolution.primary_entity
             if loaded.get("investment_pipeline"):

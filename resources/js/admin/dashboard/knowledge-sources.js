@@ -2,7 +2,7 @@
   "use strict";
 
   class KnowledgeSourceController {
-    constructor({state, dom, api, apiBase, translate, escapeHtml, humanize, canAccess}) {
+    constructor({state, dom, api, apiBase, translate, escapeHtml, humanize, canAccess, canManage}) {
       this.state = state;
       this.dom = dom;
       this.api = api;
@@ -11,6 +11,7 @@
       this.escapeHtml = escapeHtml;
       this.humanize = humanize;
       this.canAccess = canAccess;
+      this.canManage = canManage || (() => false);
     }
 
     icon(sourceType) {
@@ -31,7 +32,8 @@
     }
 
     subtitle(source) {
-      return source.metadata?.document?.file_name
+      return this.localized(source, "description")
+        || source.metadata?.document?.file_name
         || source.owner_unit
         || (source.code_name ? this.humanize(source.code_name) : "")
         || this.humanize(source.source_type || "uploaded_document");
@@ -41,7 +43,7 @@
       const query = this.element("enterprise-source-search")
         .value.trim().toLocaleLowerCase();
       return this.state.enterpriseKnowledge.items.filter(source => [
-        source.name,
+        this.sourceName(source),
         source.code_name,
         source.source_type,
         this.subtitle(source),
@@ -65,12 +67,12 @@
       const chips = selected.slice(0, 3).map(source => {
         const chip = this.dom.create("span", {
           class: "enterprise-selected-source-chip",
-          title: source.name,
+          title: this.sourceName(source),
         });
         this.dom.select(chip).html(
-          `<i class="bi ${this.icon(source.source_type)}" aria-hidden="true"></i>`
+            `<i class="bi ${this.sourceIcon(source)}" aria-hidden="true"></i>`
         );
-        chip.append(document.createTextNode(source.name));
+          chip.append(document.createTextNode(this.sourceName(source)));
         return chip;
       });
       if (selected.length > 3) {
@@ -100,15 +102,16 @@
       } else {
         list.innerHTML = visible.map(source => {
           const id = String(source.id);
+          const isData = source.kind === "data";
           return `
-            <label class="enterprise-source-option">
+            <label class="enterprise-source-option ${isData ? "enterprise-source-option-data" : ""}">
               <input class="form-check-input" type="checkbox" value="${this.escapeHtml(id)}" ${knowledge.draftIds.has(id) ? "checked" : ""}>
-              <span class="enterprise-source-option-icon"><i class="bi ${this.icon(source.source_type)}" aria-hidden="true"></i></span>
+              <span class="enterprise-source-option-icon"><i class="bi ${this.sourceIcon(source)}" aria-hidden="true"></i></span>
               <span class="min-w-0">
-                <strong>${this.escapeHtml(source.name)}</strong>
+                <strong>${this.escapeHtml(this.sourceName(source))}</strong>
                 <small>${this.escapeHtml(this.subtitle(source))}</small>
               </span>
-              <span class="enterprise-source-status"><i class="bi bi-circle-fill" aria-hidden="true"></i>${this.escapeHtml(this.t("active"))}</span>
+              <span class="enterprise-source-status ${isData ? "enterprise-source-status-data" : ""}"><i class="bi bi-circle-fill" aria-hidden="true"></i>${this.escapeHtml(this.t(isData ? "liveData" : "active"))}</span>
             </label>`;
         }).join("");
       }
@@ -126,6 +129,10 @@
       );
       this.element("enterprise-source-apply").disabled =
         knowledge.draftIds.size === 0 || knowledge.loading;
+      this.element("enterprise-source-manage").classList.toggle(
+        "d-none",
+        !this.canManage()
+      );
     }
 
     setPickerOpen(open) {
@@ -183,9 +190,7 @@
       knowledge.error = "";
       this.renderPicker();
       try {
-        const result = await this.api(
-          `${this.apiBase}/resources/knowledge-sources?page=1&page_size=100&status=active&approval_status=approved`
-        );
+        const result = await this.api(`${this.apiBase}/enterprise-chat/sources`);
         knowledge.items = result.items || [];
         knowledge.selectedIds = new Set(knowledge.items.map(source => String(source.id)));
         knowledge.draftIds = new Set(knowledge.selectedIds);
@@ -202,6 +207,21 @@
 
     element(id) {
       return this.dom.byId(id);
+    }
+
+    localized(source, field) {
+      if (this.state.language === "vi" && source[`${field}_vi`]) {
+        return source[`${field}_vi`];
+      }
+      return source[field] || "";
+    }
+
+    sourceName(source) {
+      return this.localized(source, "name");
+    }
+
+    sourceIcon(source) {
+      return source.icon || this.icon(source.source_type);
     }
   }
 

@@ -853,6 +853,49 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
     assert response.json()["evidence"][0]["reference"] == "E1"
 
 
+def test_enterprise_chat_sources_merge_authorized_data_and_documents(monkeypatch):
+    document_id = uuid4()
+
+    async def fake_list(_identity, resource, **kwargs):
+        assert resource == "knowledge-sources"
+        assert kwargs["filters"] == {
+            "status": "active",
+            "approval_status": "approved",
+        }
+        return SimpleNamespace(items=[{
+            "id": document_id,
+            "name": "Approved annual plan",
+            "source_type": "uploaded_document",
+        }])
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/enterprise-chat/sources"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    data_sources = [
+        item for item in payload["items"] if item["kind"] == "data"
+    ]
+    documents = [
+        item for item in payload["items"] if item["kind"] == "document"
+    ]
+    assert [item["name"] for item in data_sources] == [
+        "Projects & Inventory",
+        "Unit inventory",
+        "Land & Investment Deals",
+        "Business KPIs",
+        "Customer Profile",
+        "Surveys",
+    ]
+    assert documents[0]["id"] == str(document_id)
+
+
 @pytest.mark.asyncio
 async def test_executive_questions_cover_all_domains_in_role_order():
     class Cache:

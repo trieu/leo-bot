@@ -22,6 +22,7 @@ from leoai.enterprise.errors import (
     TenantKnowledgeValidationError,
 )
 from leoai.enterprise.models import (
+    EnterpriseChatRequest,
     EnterpriseChatResponse,
     ExecutiveQuestionPreferences,
     TenantIdentity,
@@ -76,6 +77,64 @@ def test_tenant_and_upload_helpers(monkeypatch):
         service_module, "extract_uploaded_text", lambda filename, content: filename
     )
     assert _extract_uploaded_text("a.txt", b"text") == "a.txt"
+
+
+def test_enterprise_chat_request_validates_structured_source_scope():
+    request = EnterpriseChatRequest(
+        question="Show inventory",
+        data_source_ids=["projects", "units"],
+    )
+    assert request.data_source_ids == ["projects", "units"]
+    with pytest.raises(ValueError):
+        EnterpriseChatRequest(
+            question="Show inventory",
+            data_source_ids=["unknown"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_agent_data_is_limited_to_selected_structured_source(identity):
+    searched = []
+
+    class Repository:
+        async def overview(self, _tenant_id):
+            return SimpleNamespace(counts={
+                "projects": 2,
+                "units": 10,
+                "active_units": 6,
+                "knowledge_sources": 4,
+            })
+
+        async def search_enterprise_records(
+            self, _tenant_id, resource, _terms, *, limit
+        ):
+            searched.append((resource, limit))
+            return [{"id": "unit-1"}]
+
+        async def enterprise_analytics(self, _tenant_id, _query):
+            raise AssertionError("unit scope should compile no unsupported query")
+
+        async def project_performance(self, _tenant_id):
+            return [{"id": "project-1", "unit_count": 1}]
+
+        async def executive_brief(self, _tenant_id):
+            raise AssertionError("cross-domain executive brief must not leak")
+
+    service = EnterpriseChatService(repository=Repository())
+    service.data_query = SimpleNamespace(compile=lambda *_args: [])
+    data = await service._load_agent_data(
+        identity,
+        "projects_inventory",
+        ["inventory"],
+        selected_data_source_ids=["units"],
+    )
+
+    assert data["resources"] == ("units",)
+    assert searched == [("units", 8)]
+    assert data["overview"].counts == {
+        "units": 10,
+        "active_units": 6,
+    }
 
 
 @pytest.mark.parametrize(

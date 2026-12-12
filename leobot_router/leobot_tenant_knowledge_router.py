@@ -993,7 +993,7 @@ async def enterprise_chat(
 ):
     _require_view_access(identity, "enterprise-chat")
     try:
-        return await enterprise_chat_service.answer(
+        args = (
             identity,
             payload.question,
             payload.language,
@@ -1002,6 +1002,58 @@ async def enterprise_chat(
             payload.source_ids,
             payload.question_id,
         )
+        if payload.data_source_ids:
+            return await enterprise_chat_service.answer(
+                *args, data_source_ids=payload.data_source_ids
+            )
+        return await enterprise_chat_service.answer(*args)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/enterprise-chat/sources")
+async def enterprise_chat_sources(
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "enterprise-chat")
+    try:
+        data_sources = [
+            {
+                "id": f"data:{source_id}",
+                "kind": "data",
+                "data_source_id": source_id,
+                **{
+                    key: value
+                    for key, value in definition.items()
+                    if key not in {"entities", "resources", "view"}
+                },
+            }
+            for source_id, definition in (
+                enterprise_chat_service.DATA_SOURCE_CATALOG.items()
+            )
+            if identity_can_access(identity, definition["view"])
+        ]
+        documents: list[dict[str, Any]] = []
+        if identity_can_access(identity, "knowledge-sources"):
+            page = await service.list_records(
+                identity,
+                "knowledge-sources",
+                page=1,
+                page_size=100,
+                filters={
+                    "status": "active",
+                    "approval_status": "approved",
+                },
+            )
+            documents = [
+                {**item, "kind": "document"}
+                for item in page.items
+            ]
+        return {
+            "items": [*data_sources, *documents],
+            "data_source_count": len(data_sources),
+            "document_source_count": len(documents),
+        }
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

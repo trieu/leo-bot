@@ -1247,6 +1247,14 @@ EnterpriseAgentType = Literal[
     "profiles",
     "surveys",
 ]
+EnterpriseDataSourceId = Literal[
+    "projects",
+    "units",
+    "investment_deals",
+    "business_kpis",
+    "customer_profile",
+    "surveys",
+]
 ExecutiveRole = Literal[
     "Super Admin",
     "CEO / Executive",
@@ -1473,6 +1481,9 @@ class EnterpriseChatRequest(BaseModel):
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
     role: str | None = None
     source_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    data_source_ids: list[EnterpriseDataSourceId] = Field(
+        default_factory=list, max_length=6
+    )
     question_id: str | None = Field(default=None, max_length=100)
 
     @field_validator("role")
